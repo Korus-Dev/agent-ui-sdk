@@ -192,6 +192,7 @@
             @steer="steer"
             @steer-queued-prompt="steerQueuedPrompt"
             @update:model-id="updateModelId"
+            @update:model-selection="dispatchControllerAction('updateSettings', $event)"
             @update:composer-state="updateComposerState"
             @update:plan-mode="updatePlanMode"
             @update:reasoning-effort="updateReasoningEffort"
@@ -1649,7 +1650,6 @@ function resolveApproval(
 }
 
 function updateModelId(modelId: string): void {
-  if (dispatchControllerAction('updateSettings', { model: modelId })) return;
   if (effectiveController.value) return;
   emit('update:modelId', modelId);
 }
@@ -1661,13 +1661,11 @@ function updatePlanMode(planMode: boolean): void {
 }
 
 function updateReasoningEffort(reasoningEffort: ReasoningEffort): void {
-  if (dispatchControllerAction('updateSettings', { reasoningEffort })) return;
   if (effectiveController.value) return;
   emit('update:reasoningEffort', reasoningEffort);
 }
 
 function updateServiceTier(serviceTier: string | null): void {
-  if (dispatchControllerAction('updateSettings', { serviceTier })) return;
   if (effectiveController.value) return;
   emit('update:serviceTier', serviceTier);
 }

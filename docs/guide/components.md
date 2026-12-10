@@ -78,7 +78,9 @@ The prompt box: rich text, mention chips, attachments row, action menu, model se
 | `transcribeAudio` | `ChatTranscription` | Batch dictation override |
 | `canContinueInterruptedTurn`, `interruptArmed` | `boolean` | Continue and double-Escape states |
 
-Events: `send`, `steer`, `steerQueuedPrompt`, `interrupt`, `attach`, `menuSelect`, `mentionSelect`, `requestSkills`, `selectPermission`, `continueInterruptedTurn`, `error`, `update:composerState`, `update:modelId`, `update:reasoningEffort`, `update:serviceTier`, `update:harness`, `update:planMode`.
+Events: `send`, `steer`, `steerQueuedPrompt`, `interrupt`, `attach`, `menuSelect`, `mentionSelect`, `requestSkills`, `selectPermission`, `continueInterruptedTurn`, `error`, `update:composerState`, `update:modelSelection`, `update:modelId`, `update:reasoningEffort`, `update:serviceTier`, `update:harness`, `update:planMode`.
+
+Use `update:modelSelection` to apply a picker change as one update. Its payload includes the catalog ID in `model`, plus `reasoningEffort` and `serviceTier` (each nullable). The individual events are also emitted for hosts that bind the fields separately.
 
 Slots: `before`, `before-meta`, `after-input`, `after`, `mention`, `suggestion-item`, `menu-icon`, `menu-item`.
 

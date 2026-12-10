@@ -2879,9 +2879,7 @@ describe('ConversationPane with provider fixtures', () => {
     expect(actions.setPlanMode).toHaveBeenCalledWith(true);
     expect(actions.updateSettings.mock.calls).toStrictEqual([
       [{ permission: 'full-access' }],
-      [{ model: 'gpt-routing' }],
-      [{ reasoningEffort: 'high' }],
-      [{ serviceTier: 'priority' }],
+      [{ model: 'gpt-routing', reasoningEffort: 'high', serviceTier: 'priority' }],
     ]);
     expect(actions.menuSelect).toHaveBeenCalledWith(routingMenuItem);
     expect(actions.mentionSelect).toHaveBeenCalledWith(
@@ -3977,6 +3975,7 @@ function emitComposerActionTable(wrapper: VueWrapper): void {
   const composer = wrapper.findComponent(Composer) as unknown as VueWrapper;
   composer.vm.$emit('interrupt');
   composer.vm.$emit('selectPermission', 'full-access');
+  composer.vm.$emit('update:modelSelection', { model: 'gpt-routing', reasoningEffort: 'high', serviceTier: 'priority' });
   composer.vm.$emit('update:modelId', 'gpt-routing');
   composer.vm.$emit('update:planMode', true);
   composer.vm.$emit('update:reasoningEffort', 'high');

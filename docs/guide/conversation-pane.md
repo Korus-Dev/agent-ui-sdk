@@ -68,7 +68,7 @@ All actions are optional. Omit those your host does not support and leave the ma
 | `steer(prompt, options?)` | Redirect the active turn |
 | `interrupt()` / `cancel()` | Stop the active turn |
 | `respond(response)` | Answer a pending request, in the shape `Harness.respondToRequest` takes |
-| `updateSettings(defaults)` | Change model, reasoning effort, service tier or permission |
+| `updateSettings(defaults)` | Apply a model picker change in one call with the catalog model ID, reasoning effort and service tier. Permission changes are sent separately. |
 | `setPlanMode(enabled)` | Toggle plan mode |
 | `updateComposerState(state)` | Persist the draft |
 | `updateAttachments(attachments)` | Persist composer attachments |

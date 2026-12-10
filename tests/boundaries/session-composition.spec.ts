@@ -29,9 +29,9 @@ describe('neutral session composition', () => {
     expect(pane.get('.chat-composer .provider-model-selector').text()).toContain('model:b');
     await pane.get('.provider-model-selector').trigger('click');
     await pane.findAll('.app-menu__submenu-menu[aria-label="model:a"] [role="menuitemradio"]')[0]!.trigger('click');
-    expect(updateSettings).toHaveBeenCalledWith({ model: 'model:a' });
-    expect(updateSettings).not.toHaveBeenCalledWith({ model: 'catalog-key' });
-    expect(updateSettings).toHaveBeenCalledWith({ reasoningEffort: 'low' });
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
+      model: 'model:a', reasoningEffort: 'low', serviceTier: null,
+    });
     expect(pane.get('.chat-composer .provider-model-selector').text()).toContain('model:a');
     expect(pane.get('.chat-composer .provider-model-selector').text()).toContain('low');
     expect(models[0]!.id).toBe('catalog-key');

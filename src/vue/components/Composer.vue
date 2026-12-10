@@ -159,7 +159,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import type { ContextUsage, FileSearchItem, Capabilities, CommandSummary, ModelOption, SkillSummary, ChatTranscription, ConversationPresentation, ReasoningEffort } from '../chat/contracts';
 import { promptContentDispatchText, promptContentText, trimPromptContent, replacePromptContentRange } from '@korus-dev/multi-agent-sdk/prompt';
-import type { PromptPart, ReferenceSendPromptOptions, PluginSummary } from '@korus-dev/multi-agent-sdk';
+import type { HarnessDefaults, PromptPart, ReferenceSendPromptOptions, PluginSummary } from '@korus-dev/multi-agent-sdk';
 import { resolveConversationPresentation } from '../chat/contracts';
 import { defaultCapabilities } from '../chat/default-capabilities';
 import { composerCommandsWithGoals } from '../chat/composer-goal-commands';
@@ -241,6 +241,7 @@ const emit = defineEmits<{
   requestSkills: [];
   interrupt: [];
   'update:modelId': [modelId: string];
+  'update:modelSelection': [selection: Required<Pick<HarnessDefaults, 'model' | 'reasoningEffort' | 'serviceTier'>>];
   'update:composerState': [state: ComposerState];
   selectPermission: [permission: string];
   'update:planMode': [enabled: boolean];
@@ -266,10 +267,18 @@ const pickerSelection = computed<ModelSelection>(() => {
 });
 
 function selectModelSelection(next: ModelSelection): void {
-  const id = props.models?.find(option => option.model === next.model)?.id ?? next.model;
-  if (id && id !== props.selectedModelId) emit('update:modelId', id);
-  if (next.reasoningEffort && next.reasoningEffort !== props.selectedReasoningEffort) emit('update:reasoningEffort', next.reasoningEffort);
-  if ((next.serviceTier ?? null) !== (props.selectedServiceTier ?? null)) emit('update:serviceTier', next.serviceTier ?? null);
+  const model = props.models?.find(option => option.model === next.model)?.id ?? next.model;
+  const reasoningEffort = next.reasoningEffort ?? null;
+  const serviceTier = next.serviceTier ?? null;
+  const modelChanged = model !== props.selectedModelId;
+  const effortChanged = reasoningEffort !== (props.selectedReasoningEffort ?? null);
+  const tierChanged = serviceTier !== (props.selectedServiceTier ?? null);
+  if (model && (modelChanged || effortChanged || tierChanged)) {
+    emit('update:modelSelection', { model, reasoningEffort, serviceTier });
+  }
+  if (model && modelChanged) emit('update:modelId', model);
+  if (reasoningEffort && effortChanged) emit('update:reasoningEffort', reasoningEffort);
+  if (tierChanged) emit('update:serviceTier', serviceTier);
 }
 
 const prompt = ref('');
