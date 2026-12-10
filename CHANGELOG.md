@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.2
+
+- Built on Multi Agent SDK 0.29.0.
+- The conversation model picker sends the model, reasoning effort, and speed together, so switching models preserves the choice.
+- The model picker stays above split-pane dividers and returns keyboard focus to its trigger when dismissed with Escape or after choosing a model.
+- Updated the WebSocket library to address a security advisory.
+
 ## 0.29.1
 
 - Built on Multi Agent SDK 0.29.0.
