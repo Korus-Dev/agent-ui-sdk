@@ -7,11 +7,11 @@
         <span v-if="serviceTierName" class="provider-model-selector__effort">{{ serviceTierName }}</span>
         <ChevronDown class="provider-model-selector__chevron" aria-hidden="true" />
       </button>
-    <div v-if="open" ref="popover" class="provider-model-selector__popover" :class="[`provider-model-selector__popover--${placement}`, `provider-model-selector__popover--${align}`]" :style="popoverStyle" role="dialog" :aria-label="t('modelPicker.label')" @mouseover="placeFlyout" @focusin="placeFlyout">
+    <div v-if="open" ref="popover" :popover="supportsPopover ? 'manual' : undefined" class="provider-model-selector__popover" :class="[`provider-model-selector__popover--${placement}`, `provider-model-selector__popover--${align}`]" :style="popoverStyle" role="dialog" :aria-label="t('modelPicker.label')" @mouseover="placeFlyout" @focusin="placeFlyout">
     <ModelPicker :models="models" :selection="{ model, reasoningEffort, serviceTier }" :disabled="disabled" :loading="loading"
       :model-label="t('modelPicker.model')" :service-tier-label="t('modelPicker.serviceTier')"
       :standard-tier-label="t('modelPicker.standardTier')" :loading-label="t('modelPicker.loading')"
-      @update:selection="updateModelSelection" @select="open = false">
+      @update:selection="updateModelSelection" @select="close(true)">
       <template #header>
       <div class="provider-model-selector__tabs" :role="tabs.length ? 'tablist' : undefined" :aria-label="tabs.length ? t('surface.agentDialog.codingAgent') : undefined">
         <template v-if="tabs.length">
@@ -80,6 +80,7 @@ const tabs = computed(() => (props.harnesses?.length ?? 0) > 1 ? props.harnesses
 const model = computed(() => props.selection.model ?? null);
 const reasoningEffort = computed(() => props.selection.reasoningEffort ?? null);
 const serviceTier = computed(() => props.selection.serviceTier ?? null);
+const supportsPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLElement | null>(null);
@@ -150,9 +151,11 @@ function stopTracking() {
 }
 watch(open, isOpen => {
   if (!isOpen) return stopTracking();
+  // The top layer escapes pane stacking contexts while keeping theme inheritance and event ancestry.
+  if (supportsPopover && popover.value?.isConnected) popover.value.showPopover();
   placePopover();
   track();
-});
+}, { flush: 'post' });
 
 // A selection the catalog does not list (not loaded yet, or retired) still shows its id.
 const selectedModel = computed(() => props.models.find(option => option.model === model.value)
@@ -235,6 +238,7 @@ function updateModelSelection(value: ModelSelection) {
 .provider-model-selector__popover {
   /* Placed from the trigger in script (fixed), so it stays in the viewport and out of any clipping ancestor. */
   position: fixed;
+  inset: auto;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -243,6 +247,8 @@ function updateModelSelection(value: ModelSelection) {
   min-width: max(240px, calc(var(--provider-count, 0) * 60px + 64px));
   max-width: calc(100vw - 16px);
   max-height: min(480px, var(--provider-available-height, 480px));
+  margin: 0;
+  overflow: visible;
   padding: calc(var(--space-4) - 3px) var(--space-2) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
