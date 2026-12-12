@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ConversationPane,
   provideHostCapabilities,
+  provideImagePreviewCache,
   Message,
   createConversationPaneController,
   type ChatMessage,
@@ -475,6 +476,66 @@ describe('conversation message image previews', () => {
       }),
     )
     expect(document.body.querySelector('.chat-image-lightbox')).toBeNull()
+  })
+
+  it('keeps a warm conversation image across pane remounts through an ancestor cache, per owner and with each pane reader', async () => {
+    type Observer = { callback: IntersectionObserverCallback; targets: Set<Element>; margin: string }
+    const observers: Observer[] = []
+    vi.stubGlobal('IntersectionObserver', class {
+      state: Observer
+      constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) { this.state = { callback, targets: new Set(), margin: options.rootMargin ?? '' }; observers.push(this.state) }
+      observe(target: Element) { this.state.targets.add(target) }
+      unobserve(target: Element) { this.state.targets.delete(target) }
+      disconnect() { this.state.targets.clear() }
+    })
+    let sequence = 0
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => `blob:shared-${++sequence}`, revokeObjectURL: revoke }))
+    vi.stubGlobal('fetch', vi.fn(async () => ({ blob: async () => ({ size: 64 }) })))
+    vi.stubGlobal('Image', class { naturalWidth = 4; naturalHeight = 4; onload: (() => void) | null = null; set src(value: string) { if (value) queueMicrotask(() => this.onload?.()) } })
+    const immutable = `conversation-image:thread:${'a'.repeat(64)}`
+    const readers = { A: vi.fn(async (_reference: string): Promise<string | null> => imageUrl), B: vi.fn(async (_reference: string): Promise<string | null> => imageUrl) }
+    const Pane = defineComponent({
+      props: { owner: { type: String, required: true }, reference: { type: String, required: true } },
+      components: { Message: Message as unknown as Component },
+      setup(props) {
+        provideHostCapabilities({ readImagePreview: (reference: string) => readers[props.owner as 'A' | 'B'](reference) } as never, { imagePreviewBudgetBytes: 1, imagePreviewOwner: () => props.owner })
+        return { message: { id: 'image', role: 'assistant', content: '', parts: [{ type: 'media', media: { title: 'shot', url: props.reference } }] } }
+      },
+      template: '<Message :message="message" />',
+    })
+    const active = shallowRef<{ owner: string; reference: string }>({ owner: 'A', reference: immutable })
+    const wrapper = mount(defineComponent({
+      components: { Pane },
+      setup() { provideImagePreviewCache({ budgetBytes: 256 }); return { active } },
+      template: '<div style="overflow-y:auto"><Pane :key="active.owner + active.reference" :owner="active.owner" :reference="active.reference" /></div>',
+    }), { attachTo: document.body })
+    const showImage = async () => {
+      await flushPromises()
+      const target = wrapper.get('[aria-label="Open shot"]').element.closest('figure')!
+      for (const observer of observers) if (observer.targets.has(target)) observer.callback([{ target, isIntersecting: true } as unknown as IntersectionObserverEntry], {} as IntersectionObserver)
+      await flushPromises()
+    }
+    try {
+      await showImage()
+      expect(readers.A).toHaveBeenCalledTimes(1)
+      const warm = wrapper.get('[aria-label="Open shot"] img').attributes('src')
+      // A -> B -> A: B reads through its own reader, never A's entry; A's preview is back at once, with no read.
+      active.value = { owner: 'B', reference: immutable }; await flushPromises()
+      expect(wrapper.find('[aria-label="Open shot"] img').exists()).toBe(false)
+      await showImage()
+      expect(readers.B).toHaveBeenCalledTimes(1)
+      active.value = { owner: 'A', reference: immutable }; await flushPromises()
+      expect(wrapper.get('[aria-label="Open shot"] img').attributes('src')).toBe(warm)
+      expect(readers.A).toHaveBeenCalledTimes(1)
+      // A mutable path is not kept after its pane goes away.
+      active.value = { owner: 'A', reference: '/tmp/shot.png' }; await flushPromises(); await showImage()
+      active.value = { owner: 'B', reference: immutable }; await flushPromises()
+      active.value = { owner: 'A', reference: '/tmp/shot.png' }; await flushPromises()
+      expect(wrapper.find('[aria-label="Open shot"] img').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+    // The ancestor's disposal releases everything it kept.
+    expect(revoke.mock.calls.map(([url]) => url)).toContain('blob:shared-1')
   })
 
   it('uses the SDK lightbox when an override explicitly returns false', async () => {

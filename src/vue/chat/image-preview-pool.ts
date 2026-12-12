@@ -1,8 +1,18 @@
 import { shallowRef, type InjectionKey } from 'vue'
 
-export const imagePreviewPoolKey: InjectionKey<ImagePreviewPool> = Symbol('image-preview-pool')
+type ImagePreviewRead = (reference: string) => Promise<string | null>
 
-type Entry = { reference: string; animated: boolean; source: ReturnType<typeof shallowRef<string | undefined>>; original: ReturnType<typeof shallowRef<string | undefined>>; state: ReturnType<typeof shallowRef<'idle' | 'loading' | 'ready'>>; dimensions: ReturnType<typeof shallowRef<{ width: number; height: number } | undefined>>; users: number; near: number; visible: number; width: number; bytes: number; originalBytes: number; thumbnail?: string; thumbnailBytes: number; previewPixels: number; ownedOriginal?: boolean; ownedPreview?: boolean; pending?: Promise<void> }
+/** What a pane's image components use: a whole pool, or a pane's view of a shared one. */
+export type ImagePreviewPoolView = Pick<ImagePreviewPool, 'viewport' | 'acquire' | 'release' | 'load' | 'visibilityChanged'> & {
+  /** The owner the view acquires for; images acquire again when it changes. */
+  owner?: () => string
+}
+
+export const imagePreviewPoolKey: InjectionKey<ImagePreviewPoolView> = Symbol('image-preview-pool')
+/** A pool owned by a long-lived ancestor and shared by the panes below it. */
+export const imagePreviewCacheKey: InjectionKey<ImagePreviewPool> = Symbol('image-preview-cache')
+
+type Entry = { key: string; reference: string; read: ImagePreviewRead; animated: boolean; source: ReturnType<typeof shallowRef<string | undefined>>; original: ReturnType<typeof shallowRef<string | undefined>>; state: ReturnType<typeof shallowRef<'idle' | 'loading' | 'ready'>>; dimensions: ReturnType<typeof shallowRef<{ width: number; height: number } | undefined>>; users: number; near: number; visible: number; width: number; bytes: number; originalBytes: number; thumbnail?: string; thumbnailBytes: number; previewPixels: number; ownedOriginal?: boolean; ownedPreview?: boolean; pending?: Promise<void> }
 
 /** Original compressed bytes outlive decoded previews within one shared budget.
  * Scrolling releases previews, while a cache hit needs no second host transfer. */
@@ -10,14 +20,21 @@ export class ImagePreviewPool {
   private readonly entries = new Map<string, Entry>()
   private readonly queue: Array<{ entry: Entry; run: () => Promise<void> }> = []
   private active = 0
-  constructor(private readonly read: (reference: string) => Promise<string | null>, private readonly budget: number, readonly viewport = false) {}
+  constructor(private readonly read: ImagePreviewRead, private readonly budget: number, readonly viewport = false) {}
 
-  acquire(reference: string) {
-    let entry = this.entries.get(reference)
+  /**
+   * An owner keeps entries apart: the same reference acquired for two owners is two entries, each read through the
+   * reader of the owner that acquired it. Without an owner the pool's own reader is used.
+   */
+  acquire(reference: string, read: ImagePreviewRead = this.read, owner?: string) {
+    const key = owner === undefined ? reference : `${owner}\u0000${reference}`
+    let entry = this.entries.get(key)
     if (!entry) {
-      entry = { reference, animated: /\.gif(?:[?#]|$)/i.test(reference), source: shallowRef<string>(), original: shallowRef<string>(), state: shallowRef<'idle' | 'loading' | 'ready'>('idle'), dimensions: shallowRef(), users: 0, near: 0, visible: 0, width: 512, bytes: 0, originalBytes: 0, thumbnailBytes: 0, previewPixels: 0 }
-      this.entries.set(reference, entry)
+      entry = { key, reference, read, animated: /\.gif(?:[?#]|$)/i.test(reference), source: shallowRef<string>(), original: shallowRef<string>(), state: shallowRef<'idle' | 'loading' | 'ready'>('idle'), dimensions: shallowRef(), users: 0, near: 0, visible: 0, width: 512, bytes: 0, originalBytes: 0, thumbnailBytes: 0, previewPixels: 0 }
+      this.entries.set(key, entry)
     }
+    // A remounted pane brings a new reader for the same owner: later reads use it.
+    entry.read = read
     entry.users++
     if (entry.thumbnail && !entry.source.value && this.room(entry.previewPixels, entry, false)) {
       entry.bytes = entry.previewPixels; entry.source.value = entry.thumbnail; entry.state.value = 'ready'
@@ -30,6 +47,8 @@ export class ImagePreviewPool {
     entry.users = Math.max(0, entry.users - 1)
     if (entry.users) return
     entry.near = 0; entry.visible = 0
+    // An idle entry must not keep the last pane's reader (and what it captures) alive; acquiring again supplies one.
+    entry.read = this.read
     // Only transported immutable identities can outlive their consumers. A file
     // path can change, and a borrowed URL can be revoked by its owning host.
     if (this.viewport && entry.thumbnail && entry.ownedOriginal && entry.reference.length <= 512 && /^conversation-image:[^:]+:[a-f0-9]{64}$/i.test(entry.reference)) {
@@ -67,7 +86,7 @@ export class ImagePreviewPool {
         try {
           if (!entry.users || (this.viewport && !entry.near && !explicit)) return
           if (!entry.original.value) {
-            let data = await this.read(entry.reference)
+            let data = await entry.read(entry.reference)
             if (!entry.users || !data || data.length > 24 * 1024 * 1024) return
             entry.animated ||= /^data:image\/gif;base64,/i.test(data) || /\.gif(?:[?#]|$)/i.test(data)
             let bytes = 0
@@ -101,7 +120,7 @@ export class ImagePreviewPool {
     return entry.pending
   }
 
-  private touch(entry: Entry) { this.entries.delete(entry.reference); this.entries.set(entry.reference, entry) }
+  private touch(entry: Entry) { this.entries.delete(entry.key); this.entries.set(entry.key, entry) }
 
   private room(bytes: number, owner: Entry, explicit: boolean) {
     let retained = [...this.entries.values()].reduce((sum, item) => sum + item.bytes + item.originalBytes + item.thumbnailBytes, 0)
@@ -138,7 +157,7 @@ export class ImagePreviewPool {
     entry.thumbnail = undefined; entry.thumbnailBytes = 0; entry.previewPixels = 0; entry.ownedPreview = false
     if (entry.ownedOriginal) URL.revokeObjectURL(entry.original.value!)
     entry.original.value = undefined; entry.originalBytes = 0; entry.ownedOriginal = false
-    if (!entry.users && this.entries.get(entry.reference) === entry) this.entries.delete(entry.reference)
+    if (!entry.users && this.entries.get(entry.key) === entry) this.entries.delete(entry.key)
   }
 
   private pump() {

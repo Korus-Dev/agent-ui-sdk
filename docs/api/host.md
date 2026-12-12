@@ -99,7 +99,8 @@ The root entry provides the scoped access to host capabilities:
 
 | Export | Purpose |
 | --- | --- |
-| `provideHostCapabilities(capabilities, options?)` | Provide capabilities to a subtree. `options.imagePreviewBudgetBytes` bounds the preview pool |
+| `provideHostCapabilities(capabilities, options?)` | Provide capabilities to a subtree. `options.imagePreviewBudgetBytes` bounds the preview pool; `options.imagePreviewOwner` joins an ancestor's preview cache instead |
+| `provideImagePreviewCache({ budgetBytes, viewportImageLoading? })` | One bounded preview cache for every pane below an ancestor, kept across pane remounts and cleared with the ancestor |
 | `useHostCapabilities()` | Nearest provider, falling back to the global |
 | `getGlobalHostCapabilities()` | `window.agentUiHostCapabilities`, or `undefined` |
 | `pickAttachments(override?, capabilities?)` | Pick through an override or the capability; returns `[]` when unavailable |

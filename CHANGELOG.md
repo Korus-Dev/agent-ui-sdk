@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.0
+
+- Built on Multi Agent SDK 0.29.1.
+- `provideImagePreviewCache` lets a long-lived ancestor own one bounded image preview cache for the panes below it, and `provideHostCapabilities(..., { imagePreviewOwner })` joins it. A conversation image a pane already showed reappears at once after switching away and back, with no new read, while each pane keeps its own reader and owners never share previews.
+
 ## 0.29.2
 
 - Built on Multi Agent SDK 0.29.0.

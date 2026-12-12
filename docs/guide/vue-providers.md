@@ -85,6 +85,20 @@ Passing `imagePreviewBudgetBytes` creates a bounded preview pool for restored im
 
 Use the scoped provider in tests and in apps that render several conversations with different hosts.
 
+### Keeping image previews across conversation switches
+
+A pane's own pool is cleared when the pane unmounts, so switching away and back loads its images again. To keep them, let a long-lived ancestor, such as the shell that hosts conversation tabs or split panes, own one bounded cache, and give each pane an owner:
+
+```ts
+// In the ancestor
+provideImagePreviewCache({ budgetBytes: 64 * 1024 * 1024 });
+
+// In each pane
+provideHostCapabilities(paneCapabilities, { imagePreviewOwner: () => conversationId });
+```
+
+Each pane keeps reading through its own capabilities, and previews are kept apart per owner. When a pane comes back, a conversation image it already showed is displayed at once, with no new read or decode. Only immutable `conversation-image:` references whose bytes the SDK holds are kept after a pane goes away; file paths and URLs owned by the host are read again. The cache is cleared when the ancestor is disposed. Without `provideImagePreviewCache` or without an owner, each pane uses its own pool as before.
+
 ## Custom blocks
 
 Register Vue components for assistant code fences by language. See [custom blocks](/guide/messages-tools#custom-blocks).

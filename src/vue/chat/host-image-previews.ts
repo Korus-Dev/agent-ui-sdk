@@ -43,7 +43,7 @@ export function useManagedImagePreview(source: WatchSource<string>, element: Ref
   const pool = inject(imagePreviewPoolKey, undefined)
   if (!pool) return undefined
   const entry = shallowRef<ReturnType<typeof pool.acquire>>()
-  watch(source, (reference, _previous, onCleanup) => {
+  watch([source, () => pool.owner?.()], ([reference], _previous, onCleanup) => {
     entry.value = undefined
     if (!reference) return
     const current = pool.acquire(reference)

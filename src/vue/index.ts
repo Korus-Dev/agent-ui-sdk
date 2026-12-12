@@ -209,6 +209,8 @@ export {
   ingestAttachments,
   pickAttachments,
   provideHostCapabilities,
+  provideImagePreviewCache,
+  type HostCapabilitiesOptions,
   useHostCapabilities,
   type AttachmentIngester,
   type AttachmentPicker,

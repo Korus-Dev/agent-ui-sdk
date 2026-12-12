@@ -1,4 +1,4 @@
-import { ImagePreviewPool, imagePreviewPoolKey } from './chat/image-preview-pool';
+import { ImagePreviewPool, imagePreviewCacheKey, imagePreviewPoolKey, type ImagePreviewPoolView } from './chat/image-preview-pool';
 import type {
   HostCapabilities,
   HostAttachment,
@@ -10,7 +10,9 @@ import {
   inject,
   onScopeDispose,
   provide,
+  toValue,
   type InjectionKey,
+  type MaybeRefOrGetter,
 } from 'vue';
 
 type NativeWindow = Window & {
@@ -26,18 +28,55 @@ export type AttachmentIngester = (
   files: readonly HostAttachmentInput[],
 ) => Promise<HostAttachment[]>;
 
+export type HostCapabilitiesOptions = {
+  /** Bounds a preview pool for this subtree, cleared when the subtree is disposed. */
+  imagePreviewBudgetBytes?: number;
+  viewportImageLoading?: boolean;
+  /**
+   * Joins the preview cache of an ancestor (`provideImagePreviewCache`) instead of a pool of its own. Previews are
+   * kept per owner, such as a conversation identity, and survive this subtree being unmounted and mounted again.
+   */
+  imagePreviewOwner?: MaybeRefOrGetter<string>;
+};
+
 export function provideHostCapabilities(
   capabilities: HostCapabilities | undefined,
-  options?: { imagePreviewBudgetBytes: number; viewportImageLoading?: boolean },
+  options?: HostCapabilitiesOptions,
 ): HostCapabilities | undefined {
   provide(hostCapabilitiesKey, capabilities);
-  if (options && options.imagePreviewBudgetBytes > 0) {
-    const pool = new ImagePreviewPool(reference => /^(?:data:image\/|https?:|blob:|\/\/)/i.test(reference)
-      ? Promise.resolve(reference) : capabilities?.readImagePreview?.(reference) ?? Promise.resolve(null), options.imagePreviewBudgetBytes, options.viewportImageLoading);
+  const read = (reference: string) => /^(?:data:image\/|https?:|blob:|\/\/)/i.test(reference)
+    ? Promise.resolve(reference) : capabilities?.readImagePreview?.(reference) ?? Promise.resolve(null);
+  const cache = options?.imagePreviewOwner === undefined ? undefined : inject(imagePreviewCacheKey, undefined);
+  if (cache) {
+    const owner = () => toValue(options!.imagePreviewOwner!);
+    const view: ImagePreviewPoolView = {
+      viewport: cache.viewport,
+      owner,
+      acquire: reference => cache.acquire(reference, read, owner()),
+      release: entry => cache.release(entry),
+      load: (entry, explicit) => cache.load(entry, explicit),
+      visibilityChanged: (entry, width) => cache.visibilityChanged(entry, width),
+    };
+    // The ancestor owns the cache: unmounting this subtree only releases its uses.
+    provide(imagePreviewPoolKey, view);
+  } else if (options?.imagePreviewBudgetBytes && options.imagePreviewBudgetBytes > 0) {
+    const pool = new ImagePreviewPool(read, options.imagePreviewBudgetBytes, options.viewportImageLoading);
     provide(imagePreviewPoolKey, pool);
     onScopeDispose(() => pool.clear());
   }
   return capabilities;
+}
+
+/**
+ * One bounded preview cache for every pane below a long-lived ancestor, such as an app shell with conversation tabs
+ * or split panes. Panes join it with `provideHostCapabilities(..., { imagePreviewOwner })`; it is cleared when this
+ * scope is disposed.
+ */
+export function provideImagePreviewCache(options: { budgetBytes: number; viewportImageLoading?: boolean }): void {
+  if (!(options.budgetBytes > 0)) return;
+  const cache = new ImagePreviewPool(() => Promise.resolve(null), options.budgetBytes, options.viewportImageLoading ?? true);
+  provide(imagePreviewCacheKey, cache);
+  onScopeDispose(() => cache.clear());
 }
 
 export function useHostCapabilities(): HostCapabilities | undefined {
