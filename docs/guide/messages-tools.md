@@ -52,6 +52,8 @@ Assistant output that is a complete HTML document in an `html` fence, or wrapped
 
 ## Tool calls
 
+Partial replies (`partial_answer`) appear inline as the assistant works. When a nonempty `final_answer` arrives, open **View details** to see the partial replies in order alongside the work. If the turn ends or is interrupted without a closing answer, partial replies stay visible. A reply with a valid `deliveredAt` timestamp shows the local time after its text.
+
 Tool groups preserve the chronological relationship between work and final output: a turn shows "Working" with its elapsed time and then "Done · 1m 49s" above its work. When the harness states each text part's phase (`capabilities.workPhases`), the work collapses under that summary ("Done · View details") with the final answer after it. Without stated phases the work stays visible and there is no toggle; the pane treats text after the last tool or reasoning step as the answer, and shows each `reasoning` part's text inline, in order, as a normal paragraph between the text and tool parts. A harness that states phases keeps its reasoning as short work summaries that title the tool group.
 
 - Raw tool inputs and outputs are **hidden by default**. `provideToolCallDetails(true)` enables disclosure for a trusted subtree; review sensitive content before enabling it.

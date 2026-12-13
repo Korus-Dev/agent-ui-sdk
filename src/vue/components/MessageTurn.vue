@@ -11,6 +11,7 @@ import {
   computeMessageBlocks,
   hasExplicitAssistantWorkPhases,
   isAssistantWorkBlock,
+  lastReplyPhase,
 } from '../chat/message-blocks'
 import { renderedChatMessage, type ConversationMessageInput } from '../chat/renderer-message-adapter'
 import type { ChatMessage, MessagePhase } from '../chat/types'
@@ -103,18 +104,17 @@ const latestStreamingWorkIndex = computed(() => props.active === false
         && (message.parts?.length ?? 0) > 0
       ))
       ?.entry.index)
-const finalStarted = computed(() => !statesPhases.value
-  ? [...(derivedPhases.value?.values() ?? [])].includes('final_answer')
-  : messages.value.some(({ entry, message }) => (
-  message.role === 'assistant'
-  && (latestStreamingWorkIndex.value === undefined
-    || entry.index >= latestStreamingWorkIndex.value)
-  && (message.parts?.some((part) => (
-    part.type === 'text'
-      && part.phase === 'final_answer'
-      && part.content.trim().length > 0
-  )) ?? false)
-)))
+const finalStarted = computed(() => {
+  if (!statesPhases.value) return [...(derivedPhases.value?.values() ?? [])].includes('final_answer')
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const { message, entry } = messages.value[i]!
+    if (latestStreamingWorkIndex.value !== undefined && entry.index < latestStreamingWorkIndex.value) break
+    if (message.role !== 'assistant') continue
+    const phase = lastReplyPhase(message)
+    if (phase) return phase === 'final_answer'
+  }
+  return false
+})
 // Without stated phases the turn is working until it ends, even while its answer streams.
 const active = computed(() => (statesPhases.value ? !finalStarted.value : true) && (props.active ?? messages.value.some(({ message }) => (
   message.role === 'assistant' && message.streaming === true
@@ -144,7 +144,7 @@ const hasDetails = computed(() => props.itemsView === 'summary' || messages.valu
   (message.type === 'steer' && computeMessageBlocks(message).length > 0)
   || message.role === 'assistant' && computeMessageBlocks(message).some(block => (
     (props.showToolBlocks || (block.type !== 'tool' && block.type !== 'tool-group'))
-    && isAssistantWorkBlock(block, props.answeredClientRequestIds)
+    && isAssistantWorkBlock(block, props.answeredClientRequestIds, finalStarted.value)
   ))
 )))
 const enabled = computed(() => Boolean(turnId.value && headerMessageIndex.value !== undefined))
@@ -197,7 +197,7 @@ function shouldGroupMessageWork(message: ChatMessage): boolean {
     props.showToolBlocks || (block.type !== 'tool' && block.type !== 'tool-group')
   ))
   if (blocks.length === 0) return false
-  if (phased.value) return blocks.some((block) => isAssistantWorkBlock(block, props.answeredClientRequestIds))
+  if (phased.value) return blocks.some((block) => isAssistantWorkBlock(block, props.answeredClientRequestIds, finalStarted.value))
   return active.value && blocks.every((block) => block.type === 'tool' || block.type === 'tool-group')
 }
 </script>

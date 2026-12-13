@@ -181,13 +181,15 @@ type ChatMessage = {
 };
 
 type ChatMessagePart =
-  | { type: 'text'; content: string; phase?: 'commentary' | 'partial_answer' | 'final_answer' }
+  | { type: 'text'; content: string; phase?: 'commentary' | 'partial_answer' | 'final_answer'; deliveredAt?: string }
   | { type: 'reasoning'; summary: string }
   | { type: 'tool'; toolCall: MessageToolCall }
   | { type: 'media'; media: MessageMedia }
   | { type: 'attachment'; attachment: MessageAttachment }
   | { type: 'question'; request: ConversationQuestionRequest; historical?: boolean };
 ```
+
+For a `partial_answer` text part, `deliveredAt` is the optional ISO 8601 UTC timestamp of that reply. Missing or invalid values leave the time hidden. Message and turn timestamps do not supply a fallback.
 
 The pane accepts either `ChatMessage` or a harness `Message` (`ConversationMessageInput`, without `agentId`, `deferredContent`; `createdAt` optional). Harness messages are adapted for you.
 

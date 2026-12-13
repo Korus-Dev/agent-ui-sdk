@@ -254,11 +254,6 @@ function formatValue(value: unknown) {
   pointer-events: auto;
 }
 
-.chat-tool-call__header:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: var(--space-1);
-}
-
 .chat-tool-call__chevron,
 .chat-tool-group__chevron {
   flex: 0 0 auto;

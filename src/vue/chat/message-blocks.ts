@@ -44,7 +44,7 @@ type PhasedMessageBlock = {
 export type MessageBlock =
   | { type: 'attachment'; attachment: MessageAttachment }
   | Extract<MessagePart, { type: 'question' }>
-  | ({ type: 'text'; content: string } & PhasedMessageBlock)
+  | ({ type: 'text'; content: string; deliveredAt?: string } & PhasedMessageBlock)
   | { type: 'user-text'; content: string; promptContent?: ChatMessage['promptContent'] }
   | ({ type: 'reasoning'; content: string } & PhasedMessageBlock)
   | ({ type: 'mermaid'; code: string } & PhasedMessageBlock)
@@ -158,18 +158,27 @@ function sameBlockValue(a: unknown, b: unknown): boolean {
   })
 }
 
+/** An earlier answer cannot close a turn that has since delivered a partial reply. */
+export function lastReplyPhase(message: ChatMessage) {
+  const parts = message.parts ?? []
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i]!
+    if (part.type === 'text' && (part.phase === 'partial_answer' || part.phase === 'final_answer') && part.content.trim()) {
+      return part.phase
+    }
+  }
+}
+
 export function groupAssistantWorkBlocks(
   message: ChatMessage,
   blocks: MessageBlock[],
   workActive = message.streaming === true,
   groupWork = hasExplicitAssistantWorkPhases(message),
   answeredClientRequestIds?: ReadonlySet<string>,
+  finalStarted = lastReplyPhase(message) === 'final_answer',
 ): RenderedMessageBlock[] {
   if (message.role !== 'assistant' || !groupWork) return blocks
 
-  const finalStarted = message.parts?.some((part) => (
-    part.type === 'text' && part.phase === 'final_answer' && part.content.trim().length > 0
-  )) ?? false
   const rendered: RenderedMessageBlock[] = []
   let workBlocks: MessageBlock[] = []
   let workGroupCount = 0
@@ -187,7 +196,7 @@ export function groupAssistantWorkBlocks(
   }
 
   for (const block of blocks) {
-    if (isAssistantWorkBlock(block, answeredClientRequestIds)) {
+    if (isAssistantWorkBlock(block, answeredClientRequestIds, finalStarted)) {
       workBlocks.push(block)
       continue
     }
@@ -239,6 +248,11 @@ function computeMessageBlocksFromParts(parts: MessagePart[], toolCalls: MessageT
     }
 
     const parsed = parseTextBlocks(part.content, toolCalls, anchoredToolCallIds, part.phase, streaming, customLanguages)
+    if (part.phase === 'partial_answer' && part.deliveredAt) {
+      // An image or custom block can split a single reply into multiple Markdown blocks.
+      const lastText = [...parsed.blocks].reverse().find(block => block.type === 'text')
+      if (lastText) lastText.deliveredAt = part.deliveredAt
+    }
     blocks.push(...parsed.blocks)
     prompts.push(...parsed.prompts)
   }
@@ -464,10 +478,10 @@ export function hasExplicitAssistantWorkPhases(message: ChatMessage) {
   )) ?? false
 }
 
-export function isAssistantWorkBlock(block: MessageBlock, answeredClientRequestIds?: ReadonlySet<string>) {
+export function isAssistantWorkBlock(block: MessageBlock, answeredClientRequestIds?: ReadonlySet<string>, finalStarted = false) {
   if (block.type === 'question') return block.historical === true || answeredClientRequestIds?.has(block.request.id) === true
   if (block.type === 'reasoning' || block.type === 'tool' || block.type === 'tool-group') return true
-  return 'phase' in block && block.phase === 'commentary'
+  return 'phase' in block && (block.phase === 'commentary' || (finalStarted && block.phase === 'partial_answer'))
 }
 
 function extractFollowUps(content: string) {

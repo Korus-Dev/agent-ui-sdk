@@ -11,6 +11,19 @@ beforeEach(() => {
 });
 
 describe('rendered code block styles', () => {
+  it('keeps the code copy button focusable without adding a ring or changing its fill', () => {
+    const wrapper = mount(ChatMessageBlock, {
+      attachTo: document.body,
+      props: { block: { type: 'text', content: '```sh\nnpm test\n```' } },
+    });
+    const button = wrapper.get<HTMLButtonElement>('[data-chat-code-copy]').element;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    expect(getComputedStyle(button).outline).toBe('none');
+    expect(getComputedStyle(button).backgroundColor).toBe(getComputedStyle(wrapper.get('pre').element).backgroundColor);
+    wrapper.unmount();
+  });
+
   it('does not draw a focus outline around the scrollable code block', () => {
     const wrapper = mount(ChatMessageBlock, {
       attachTo: document.body,

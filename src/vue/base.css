@@ -247,15 +247,20 @@
   cursor: pointer;
 }
 
-.agent-ui-markdown .chat-code-block__copy:hover,
-.agent-ui-markdown .chat-code-block__copy:focus-visible {
+.agent-ui-markdown .chat-code-block__copy:hover {
   background: var(--color-surface-high);
   color: var(--color-text);
 }
 
 .agent-ui-markdown .chat-code-block__copy:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
+  outline: none;
+  color: var(--color-text);
+}
+
+@media (forced-colors: active) {
+  .agent-ui-markdown .chat-code-block__copy:focus-visible {
+    outline: revert;
+  }
 }
 
 .agent-ui-markdown :where(.chat-code-block__copy-icon, .chat-code-block__check-icon) {

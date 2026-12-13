@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.1
+
+- Built on Multi Agent SDK 0.30.0. Applications using 0.29.x remain compatible.
+- Partial replies stay visible in conversation order until a closing answer arrives. Open **View details** to read them again. Each reply shows its local delivery time when supplied.
+- Shared controls keep their background and show no outline on focus by default. Use `data-focus="ring"` for a keyboard focus outline or `data-focus="fill"` for a menu highlight. Explicit selection rings are unchanged.
+
 ## 0.30.0
 
 - Built on Multi Agent SDK 0.29.1.

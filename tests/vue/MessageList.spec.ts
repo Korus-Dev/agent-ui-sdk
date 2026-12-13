@@ -667,6 +667,81 @@ describe('MessageList', () => {
     }
   });
 
+  it('keeps partial replies in order until a closing answer arrives in a later message', async () => {
+    const turnId = 'partial-turn';
+    const early: ConversationMessageInput = {
+      id: 'early', role: 'assistant', status: 'complete', turnId,
+      parts: [
+        { type: 'text', phase: 'commentary', text: 'Checking.' },
+        { type: 'text', phase: 'partial_answer', text: 'First reply.' },
+        { type: 'text', phase: 'commentary', text: 'Checking again.' },
+        { type: 'text', phase: 'partial_answer', text: 'Second reply.' },
+      ],
+    };
+    const tail: ConversationMessageInput = {
+      id: 'tail', role: 'assistant', status: 'streaming', turnId,
+      parts: [{ type: 'text', phase: 'final_answer', text: '  ' }],
+    };
+    const wrapper = mount(MessageList, { props: {
+      messages: [early, tail], busy: true, activeTurnId: turnId,
+      turns: [turnLifecycle(turnId, 'inProgress')],
+    } });
+    const visible = () => wrapper.findAll('.chat-message-block--text')
+      .filter(block => !block.element.closest('.chat-fold:not(.chat-fold--open)')).map(block => block.text());
+    const work = ['Checking.', 'First reply.', 'Checking again.', 'Second reply.'];
+    expect(visible()).toEqual(work);
+    expect(wrapper.get('.chat-work-group__title').text()).toBe('Working');
+
+    const closing: ConversationMessageInput = { ...tail, parts: [{ type: 'text', phase: 'final_answer', text: 'Finished.' }] };
+    await wrapper.setProps({ messages: [early, closing] });
+    expect(visible()).toEqual(['Finished.']);
+    await wrapper.setProps({ busy: false, activeTurnId: null, turns: [turnLifecycle(turnId, 'completed')],
+      messages: [early, { ...closing, status: 'complete' }] });
+    expect(wrapper.get('.chat-work-group__title').text()).toContain('View details');
+    expect(visible()).toEqual(['Finished.']);
+    await wrapper.get('.chat-work-group__header').trigger('click');
+    expect(visible()).toEqual([...work, 'Finished.']);
+    wrapper.unmount();
+  });
+
+  it('renders just the supplied partial reply time inline after the last Markdown text', async () => {
+    const deliveredAt = '2026-06-05T17:30:00.000Z';
+    const partial = { type: 'text', phase: 'partial_answer', text: 'First paragraph.\n\nHere is **one**.', deliveredAt } as const;
+    const message: ConversationMessageInput = {
+      id: 'reply', turnId: 'reply', role: 'assistant', status: 'complete', createdAt: '2026-06-05T09:00:00Z',
+      parts: [partial, { type: 'text', phase: 'final_answer', text: 'All done.' }],
+    };
+    const wrapper = mount(MessageList, { props: { messages: [message] } });
+    expect(wrapper.get('.chat-work-group__header').attributes('aria-expanded')).toBe('false');
+    await wrapper.get('.chat-work-group__header').trigger('click');
+    const time = wrapper.get('.chat-work-group p > strong + time');
+    expect(time.attributes('datetime')).toBe(deliveredAt);
+    expect(time.text()).toBe(new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(deliveredAt)));
+    expect(wrapper.findAll('.chat-message-block time')).toHaveLength(1);
+    expect(wrapper.get('.chat-work-group').text()).not.toContain('All done.');
+    wrapper.unmount();
+  });
+
+  it.each(['completed', 'interrupted', 'failed'] as const)('keeps partial replies visible without a closing answer when %s', async status => {
+    const invalid = { type: 'text', phase: 'partial_answer', text: 'Second.', deliveredAt: 'invalid' } as const;
+    const message: ConversationMessageInput = {
+      id: 'partial', turnId: 'partial', role: 'assistant', status: 'complete', createdAt: '2026-06-05T00:00:01Z',
+      parts: [
+        { type: 'text', phase: 'partial_answer', text: 'First.' },
+        { type: 'text', phase: 'commentary', text: 'Still working.' }, invalid,
+      ],
+    };
+    const wrapper = mount(MessageList, { props: {
+      messages: [message], turns: [{ ...turnLifecycle('partial', status), itemsView: 'full', startedAt: '2026-06-05T00:00:00Z' }],
+    } });
+    const header = wrapper.get('.chat-work-group__header');
+    if (header.attributes('aria-expanded') === 'true') await header.trigger('click');
+    const outside = wrapper.findAll('.chat-message-block--text').filter(block => !block.element.closest('.chat-work-group'));
+    expect(outside.map(block => block.text())).toEqual(['First.', 'Second.']);
+    expect(wrapper.find('.chat-message-block time').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('reopens a completed turn when an async answer resumes assistant streaming', async () => {
     const completedMessages: ConversationMessageInput[] = [{
       id: 'assistant-before-async-answer',

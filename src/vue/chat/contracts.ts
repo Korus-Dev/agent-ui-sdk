@@ -24,7 +24,7 @@ export type Capabilities = {
   retryTurn: boolean;
   approvals: boolean;
   /**
-   * The harness states each text part's work phase (`commentary` or `final_answer`) itself. When it does not,
+   * The harness states each text part's work phase (`commentary`, `partial_answer` or `final_answer`) itself. When it does not,
    * a turn's text carries no phase and the pane derives the work/answer split from the turn's structure.
    */
   workPhases?: boolean;

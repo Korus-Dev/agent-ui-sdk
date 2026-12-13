@@ -37,7 +37,7 @@ npm install element-plus
 
 ### Provider execution
 
-The SDK renders conversations; it does not run them. `@korus-dev/multi-agent-sdk` is a peer dependency (`^0.29.0`): your application owns its version, and the UI shares that single installed copy, so a patch release of Multi Agent SDK never requires a UI release. Install the runtime for each harness you support (Codex, Claude, Cursor or Antigravity) in your trusted host. See the [quick start](/guide/quick-start) for how the pieces connect.
+Your application installs one shared copy of `@korus-dev/multi-agent-sdk` (`^0.29.0 || ^0.30.0`) to run conversations. Use 0.30.x for mid-turn reply timestamps. Install the runtime for each harness you support (Codex, Claude, Cursor or Antigravity) in your trusted host. See the [quick start](/guide/quick-start) for how the pieces connect.
 
 ## Import boundaries
 

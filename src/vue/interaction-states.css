@@ -15,13 +15,13 @@
  *             focus ring color instead (swatches, identity tiles); `--agent-ui-state-selection-ring-width|offset` size it.
  * Variants:   data-variant = neutral (default) | primary | destructive
  * Appearance: data-appearance = ghost (default, tinted fills over a transparent rest) | text (no fills: toggles, tabs,
- *             links; only the focus ring, cursor and disabled states apply) | solid (primary and
+ *             links; foreground, cursor and disabled states apply) | solid (primary and
  *             destructive only: a filled button that keeps its own foreground in every state)
  * State hooks read: `:hover`, `:active`, `:focus-visible`, `:disabled`, `[aria-disabled="true"]`, `[data-disabled]`,
  *             `[data-highlighted]` (a keyboard-highlighted row), and for selected or open `[aria-pressed]`,
  *             `[aria-selected]`, `[aria-expanded]` set to `true`, `[aria-current]` with any value but `false`, or `[data-selected]`. A checked menu item
  *             (`aria-checked`) is not selected: it shows its check mark.
- *             `data-focus="fill"` makes keyboard focus highlight the row like hover instead of drawing a ring (menu rows).
+ *             Focus adds no outline or fill by default. Use `data-focus="fill"` for menu rows or `data-focus="ring"` for an explicit ring.
  *
  * Public tokens, separate from the elevation surfaces (`--color-surface-*`); set them on any ancestor:
  *   neutral:     --agent-ui-state-rest, -rest-foreground, -hover, -pressed, -selected, -hover-foreground, -selected-foreground
@@ -48,6 +48,15 @@
  * The rules sit in a low-priority layer, so a host's unlayered CSS for the same control wins.
  */
 @layer agent-ui-states {
+  /* Leave native keyboard focus indicators available in forced colors. */
+  @media (forced-colors: none) {
+    :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'])),
+    :where(.chat-media-block__image-button, .chat-attachment-block__preview-button, .chat-tool-call__title-toggle,
+      .chat-tool-confirmation__details-summary, .chat-work-group [role='alert'] > button) {
+      outline: none;
+    }
+  }
+
   :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'])) {
     --agent-ui-interactive-rest: var(--agent-ui-state-rest, transparent);
     --agent-ui-interactive-hover: var(--agent-ui-state-hover, var(--agent-ui-hover-color, var(--color-surface-low, rgb(0 0 0 / 6%))));
@@ -120,6 +129,10 @@
     }
   }
 
+  :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'])):focus-visible:not(:is(:disabled, [aria-disabled='true'], [data-disabled])) {
+    color: var(--agent-ui-interactive-hover-foreground);
+  }
+
   :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'])):is(:hover, [data-highlighted]):not(:is(:disabled, [aria-disabled='true'], [data-disabled])) {
     background-color: var(--agent-ui-interactive-hover);
     color: var(--agent-ui-interactive-hover-foreground);
@@ -147,10 +160,9 @@
   :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']))[data-focus='fill']:focus-visible:not(:is(:disabled, [aria-disabled='true'], [data-disabled])) {
     background-color: var(--agent-ui-interactive-hover);
     color: var(--agent-ui-interactive-hover-foreground);
-    outline: none;
   }
 
-  :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'])):focus-visible:not([data-focus='fill']) {
+  :is(.agent-ui-interactive, :is([data-agent-ui-scope], .agent-ui-scope) :where(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']))[data-focus='ring']:focus-visible {
     outline: var(--agent-ui-state-focus-ring-width, 2px) solid var(--agent-ui-interactive-ring);
     outline-offset: var(--agent-ui-state-focus-ring-offset, 2px);
   }

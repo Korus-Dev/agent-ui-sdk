@@ -69,6 +69,8 @@ export function conversationMessageToChatMessage(message: ConversationMessageInp
         content: part.text,
         ...(part.itemId ? { itemId: part.itemId } : {}),
         ...(part.phase ? { phase: part.phase } : {}),
+        ...(part.phase === 'partial_answer' && 'deliveredAt' in part && typeof part.deliveredAt === 'string'
+          ? { deliveredAt: part.deliveredAt } : {}),
       });
     } else {
       contentParts.push(part.text);

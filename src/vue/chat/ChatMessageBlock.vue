@@ -130,6 +130,7 @@ import ChatUserText from './ChatUserText.vue'
 import ChatVisualizationBlock from './ChatVisualizationBlock.vue'
 import ChatWorkGroup from './ChatWorkGroup.vue'
 import { createIncrementalMarkdown } from './message-markdown'
+import { escapeHtml } from './html-escape'
 import { copyTextToClipboard } from './message-actions'
 import { useChatTranslate } from './chat-i18n'
 import type { MessageBlock, RenderedMessageBlock } from './message-blocks'
@@ -184,11 +185,23 @@ const emit = defineEmits<{
 const t = useChatTranslate()
 const hostCapabilities = useHostCapabilities()
 const incrementalMarkdown = createIncrementalMarkdown()
-const markdownChunks = computed(() => (
-  props.block.type === 'text' || props.block.type === 'reasoning'
-    ? incrementalMarkdown(props.block.content, t('chat.code.copy'))
-    : []
-))
+const markdownChunks = computed(() => {
+  const block = props.block
+  if (block.type !== 'text' && block.type !== 'reasoning') return []
+  const chunks = incrementalMarkdown(block.content, t('chat.code.copy'))
+  if (block.type !== 'text' || block.phase !== 'partial_answer' || !block.deliveredAt) return chunks
+  // Date parsing alone also accepts date-only strings and would invent a time of midnight.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(block.deliveredAt)) return chunks
+  const last = chunks.at(-1)
+  const delivered = new Date(block.deliveredAt)
+  if (!last || !Number.isFinite(delivered.getTime()) || delivered.toISOString().slice(0, 19) !== block.deliveredAt.slice(0, 19)) return chunks
+
+  // Put the time inside the final paragraph or list item, leaving cached Markdown and copied text untouched.
+  const label = delivered.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  const time = `<time class="chat-reply-time" datetime="${delivered.toISOString()}">${escapeHtml(label)}</time>`
+  const html = last.html.replace(/((?:<\/(?:p|li|ol|ul|blockquote|h[1-6])>\s*)*)$/, time + '$1')
+  return [...chunks.slice(0, -1), { ...last, html }]
+})
 const copyResetTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>()
 
 async function copyCodeBlock(event: MouseEvent) {
@@ -226,6 +239,13 @@ onBeforeUnmount(() => {
 .chat-message-block--text {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.chat-message-block--text :deep(.chat-reply-time) {
+  margin-inline-start: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: 0.8em;
+  white-space: nowrap;
 }
 
 .chat-message-block--reasoning {

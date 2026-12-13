@@ -67,7 +67,7 @@ export type MessagePart =
   | { type: 'media'; media: MessageMedia; phase?: MessagePhase }
   | { type: 'question'; historical?: boolean; request: Extract<ClientRequest, { kind: 'question' }> }
   | { type: 'reasoning'; summary: string; itemId?: string; summaryIndex?: number }
-  | { type: 'text'; content: string; itemId?: string; phase?: MessagePhase }
+  | { type: 'text'; content: string; itemId?: string; phase?: MessagePhase; deliveredAt?: string }
   | { type: 'tool'; toolCall: MessageToolCall };
 
 export type MessageSuggestedPrompt = {

@@ -326,8 +326,10 @@ const groupWork = computed(() => {
   return state.phased.value || state.itemsView?.value !== undefined || (state.active.value && onlyStructuredWork)
 })
 const blocks = computed(() => {
-  const grouped = groupAssistantWorkBlocks(chatMessage.value, visibleBlocks.value, workActive.value, groupWork.value, props.answeredClientRequestIds)
   const state = workTurnState.value
+  const grouped = groupAssistantWorkBlocks(
+    chatMessage.value, visibleBlocks.value, workActive.value, groupWork.value, props.answeredClientRequestIds, state?.finalStarted.value,
+  )
   return state?.itemsView?.value !== undefined && state.headerMessageIndex.value === props.index && !grouped.some(block => block.type === 'work-group')
     ? [{ type: 'work-group' as const, active: false, finalStarted: state.finalStarted.value, blocks: [] }, ...grouped]
     : grouped

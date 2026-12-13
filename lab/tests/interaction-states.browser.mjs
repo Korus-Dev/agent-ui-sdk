@@ -18,6 +18,9 @@ const fixture = {
         <button id="solid" class="agent-ui-interactive" data-variant="primary" data-appearance="solid">Solid</button>
         <section data-agent-ui-scope><div id="scoped-tab" role="tab" tabindex="0">Tab</div></section>
         <button id="host" class="agent-ui-interactive">Host</button>
+        <button id="focus-ring" class="agent-ui-interactive" data-focus="ring">Focus ring</button>
+        <button id="focus-fill" class="agent-ui-interactive" data-focus="fill">Menu row</button>
+        <button id="swatch" class="agent-ui-interactive" data-selection="ring" aria-pressed="true">Swatch</button>
         <script type="module" src="/interaction-states.js"></script></body></html>`));
     });
   },
@@ -42,6 +45,22 @@ try {
     const style = (selector, property) => page.locator(selector).evaluate((element, name) => getComputedStyle(element)[name], property);
     const label = text => `${engine.name()}: ${text}`;
     await page.addStyleTag({ content: ':root { --agent-ui-state-hover: rgb(40, 50, 60); --agent-ui-state-selected: rgb(1, 2, 3); }' });
+
+    // Keyboard focus alone must not add an outline or fill, even when the host supplies a ring width.
+    await page.addStyleTag({ content: ':root { --agent-ui-state-focus-ring-width: 3px; }' });
+    for (const selector of ['#neutral', '#scoped-tab', '#selected']) {
+      const rest = await style(selector, 'backgroundColor');
+      await page.locator(selector).press('ArrowRight');
+      assert(await page.locator(selector).evaluate(el => el.matches(':focus-visible')), label(selector + ' keyboard focus'));
+      assert.equal(await style(selector, 'outlineStyle'), 'none', label(selector + ' no focus ring'));
+      assert.equal(await style(selector, 'backgroundColor'), rest, label(selector + ' keeps its fill'));
+    }
+    await page.locator('#focus-ring').press('ArrowRight');
+    assert.equal(await style('#focus-ring', 'outlineWidth'), '3px', label('explicit focus ring'));
+    await page.locator('#focus-fill').press('ArrowRight');
+    assert.equal(await style('#focus-fill', 'backgroundColor'), 'rgb(40, 50, 60)', label('menu focus fill'));
+    await page.locator('#swatch').press('ArrowRight');
+    assert.equal(await style('#swatch', 'outlineWidth'), '2px', label('selection ring survives focus'));
 
     // Hover, selected, scope hook and disabled come from the shared rules and tokens.
     await page.locator('#neutral').hover();

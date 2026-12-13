@@ -37,6 +37,25 @@ function mountMessage(props: Record<string, unknown>) {
 }
 
 describe('Message', () => {
+  it('adds a late delivery time once to the last text in a partial reply, never inferring a time from a date', async () => {
+    const message = (deliveredAt: string) => ({
+      role: 'assistant' as const, content: '',
+      parts: [{
+        type: 'text' as const, phase: 'partial_answer' as const, deliveredAt,
+        content: 'Before.\n\n![Preview](/preview.png)\n\n- After.',
+      }],
+    });
+    const wrapper = mount(Message, { props: { message: message('2026-06-05') } });
+    expect(wrapper.find('.chat-message-block time').exists()).toBe(false);
+    const deliveredAt = '2026-06-05T18:43:00.000Z';
+    await wrapper.setProps({ message: message(deliveredAt) });
+    expect(wrapper.findAll('.chat-message-block time')).toHaveLength(1);
+    expect(wrapper.get('li > time').attributes('datetime')).toBe(deliveredAt);
+    await wrapper.setProps({ message: message('') });
+    expect(wrapper.find('.chat-message-block time').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('renders registered fences through the host, including streaming state, with safe source fallbacks', async () => {
     const component = defineComponent({ props: ['source', 'language', 'complete'], render() {
       if (!this.complete) return h('div', { role: 'status' }, 'Rendering custom block');
