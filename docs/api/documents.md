@@ -73,7 +73,7 @@ Events: `select(path)`, `allExpandedChange(isAllExpanded)`, `openFile(filePath)`
 
 ### MarkdownPanel
 
-`content`, `state`, `error`, `outlineEnabled`, `translate`. Event: `openFile(href)`.
+`content`, `state`, `error`, `outlineEnabled`, `translate`, plus the opt-in annotation contract below. Event: `openFile(href)`.
 
 ### AnnotationPopup
 
@@ -106,3 +106,41 @@ type CodeLocation = { path: string; line: number; endLine?: number; side?: 'old'
 | `collectMarkdownHeadings(root, documentId)` | Collect the headings of a rendered element for an outline (`MarkdownHeading[]`) |
 | `sanitizeSvg(svg)` | Sanitize SVG before display |
 | `fileKindColor` | A `Record<FileKind, string>` of CSS colors for file kind indicators |
+
+### Markdown annotation contract
+
+The following types are exported from the package root (not `/documents`):
+
+```ts
+type MarkdownDocumentIdentity = { id: string; revision: string };
+type MarkdownPassageAnchor = {
+  version: 1;
+  document: MarkdownDocumentIdentity;
+  start: number;
+  end: number;
+  exact: string;
+  prefix: string;
+  suffix: string;
+};
+type MarkdownAnnotationInput = { anchor: MarkdownPassageAnchor; text: string; comment: string };
+type MarkdownAnnotation = MarkdownAnnotationInput & { id: string };
+type MarkdownAnnotationRevealResult = {
+  annotationId: string;
+  status: 'resolved' | 'missing' | 'ambiguous' | 'changed';
+};
+```
+
+`MarkdownPanel` accepts `annotationDocument?: MarkdownDocumentIdentity`, `annotatable?: boolean` (default false) and `annotations?: readonly MarkdownAnnotation[]` (default empty). Identity is required for all annotation features; `annotatable` enables new captures. Saved records remain editable with creation disabled. Events: `annotate(input: MarkdownAnnotationInput)` and `updateAnnotation(annotation: MarkdownAnnotation)`. The app assigns IDs, persists records and supplies updates; the panel does not mutate supplied data.
+
+Exposes `revealAnnotation(annotationId: string, options?: { edit?: boolean }): Promise<MarkdownAnnotationRevealResult>`. Wait for host document mounting and props assignment, then await this method. It waits for queued Vue updates, validates the saved occurrence, scrolls the local pane and highlights/focuses its marker. With `edit: true`, it opens the shared comment popup and focuses its prefilled input instead. Default `edit` is false.
+
+- `resolved`: exactly one valid record at its captured position in the same document/revision.
+- `missing`: unknown ID, different document ID or unavailable/empty/loading/error document.
+- `ambiguous`: multiple records with the requested ID.
+- `changed`: different revision, invalid offsets/quote/context or invalidation by replacement, superseding reveal or unmount. Invalidation into loading/error returns `missing`.
+
+No fuzzy search or rebasing occurs. A changed document must be recaptured or explicitly reconciled by the host. A revision must never identify different Markdown source contents. Source, identity, state and saved-record changes discard pending comments and late results.
+
+Offsets are inclusive start/exclusive end UTF-16 offsets into concatenated eligible rendered text nodes, not Markdown source offsets. Root whitespace inserted between blocks by the renderer contributes no text; text inside blocks retains its actual whitespace. `text` equals `anchor.exact`; `prefix` and `suffix` contain up to 32 UTF-16 units on either side. Stored offsets, quote and context must all match. Repeated text is resolved only at the stored position. IDs and revisions are opaque host strings; they grant no path/provider authority.
+
+Current capture limitation: generated KaTeX and SVG/Mermaid text, images, hidden content and UI controls cannot supply an annotation passage; selections crossing generated content are rejected. Native selection/copy remains available. This does not claim semantic/source mapping for mathematical or diagram labels. Headings, prose, lists, tables and ordinary fenced code are intended text surfaces.

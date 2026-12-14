@@ -94,11 +94,3 @@ function saveComment(comment: string): void {
   font: 500 var(--font-size-13) / 1.2 var(--font-family-ui);
 }
 </style>
-
-<style>
-/* Global: a highlight pseudo-element cannot be scoped to the component. */
-::highlight(code-annotation-focus) {
-  background-color: rgb(255 235 59 / 55%);
-  color: inherit;
-}
-</style>

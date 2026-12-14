@@ -19,7 +19,7 @@ const server = await createServer({
       server.middlewares.use((request, response, next) => {
         if (request.url !== '/authored-content') return next();
         response.setHeader('Content-Type', 'text/html');
-        response.end('<!doctype html><div id="app"></div><script type="module" src="/authored-content.js"></script>');
+        response.end('<!doctype html><body class="agent-ui-theme"><div id="app"></div><script type="module" src="/authored-content.js"></script>');
       });
     },
     resolveId(id) { if (id === '/authored-content.js') return fixtureId; },
@@ -28,6 +28,7 @@ const server = await createServer({
       return `
         import { createApp, h, ref } from 'vue';
         import Composer from ${source('components/Composer.vue')};
+        import MarkdownAnnotations from ${JSON.stringify(path.join(root, 'lab/tests/fixtures/MarkdownAnnotations.vue'))};
         import Message from ${source('components/Message.vue')};
         import MessageEditor from ${source('chat/ChatMessageEditor.vue')};
         import { promptContentDispatchText } from '@korus-dev/multi-agent-sdk/prompt';
@@ -55,6 +56,7 @@ const server = await createServer({
           read() { return {state:state.value,submitted:submitted.value}; },
         };
         createApp({setup:()=>()=>h('main',[
+          h(MarkdownAnnotations),
           h(Composer,{capabilities:{skills:true,steerPrompt:true},disabled:false,isSending:externalContext.value,hasExternalContent:externalContext.value,suggestedPrompt:externalContext.value?'Suggested follow-up':undefined,followUpBehavior:'steer',composerState:state.value,promptHistory:history.value,
             skills:catalogs.value?[skill]:[],plugins:catalogs.value?[plugin]:[],mentionGroups:catalogs.value?groups:[],
             'onUpdate:composerState':value=>state.value=value,
@@ -272,6 +274,135 @@ try {
     }
     await page.screenshot({ path: `/tmp/sdk-attachment-only-${engine.name()}.png` });
     console.log(`${engine.name()}: literal triggers, explicit skill/agent chips, draft restoration and inline paste/undo/resubmit preserve authored content; plain URLs open by click and keyboard.`);
+    await page.setViewportSize({ width: 1000, height: 700 });
+    const markdown = page.locator('#markdown-annotations .markdown-panel').first();
+    const target = markdown.locator('strong').last();
+    await target.scrollIntoViewIfNeeded();
+    const bounds = await target.boundingBox();
+    await page.mouse.move(bounds.x + 1, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 1, bounds.y + bounds.height / 2, { steps: 12 });
+    await page.mouse.up();
+    const action = markdown.locator('[data-markdown-annotate]');
+    await page.evaluate(() => document.body.style.setProperty('--agent-ui-state-hover', 'rgb(100, 120, 140)'));
+    await action.hover();
+    assert.equal(await action.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(100, 120, 140)', 'Annotate follows the shared interactive hover material');
+    await action.click();
+    const comment = page.locator('.annotation-popup input');
+    await comment.waitFor({ state: 'visible' });
+    assert.equal(await comment.evaluate(element => element === document.activeElement), true);
+    assert.equal(await page.evaluate(() => CSS.highlights.get('code-annotation-focus')?.size), 1,
+      'The native selected passage stays highlighted while its comment is focused');
+    await comment.fill('Saved second occurrence');
+    await page.evaluate(() => {
+      document.body.style.setProperty('--agent-ui-primary-container-color', '#0f2f4f');
+      document.body.style.setProperty('--agent-ui-on-primary-container-color', '#dce7ff');
+    });
+    assert.equal(await target.evaluate(element => getComputedStyle(element, '::highlight(code-annotation-focus)').backgroundColor), 'rgb(15, 47, 79)', 'Passage paint follows the shared semantic highlight material');
+    assert.equal(await target.evaluate(element => getComputedStyle(element, '::highlight(code-annotation-focus)').color), 'rgb(220, 231, 255)');
+    await page.screenshot({path: `/tmp/sdk-markdown-selection-${engine.name()}.png`});
+    await page.locator('.annotation-popup button[type="submit"]').click();
+    await page.waitForFunction(() => window.markdownFixture.read().length === 1);
+    const savedPassage = await page.evaluate(() => window.markdownFixture.read()[0]);
+    assert.equal(savedPassage.text, 'repeat');
+    assert.equal(savedPassage.anchor.document.id, 'doc-A');
+    await page.evaluate(() => window.markdownFixture.remount());
+    await markdown.locator('.markdown-panel__document').evaluate(element => { element.scrollTop = 0; });
+    const otherScroll = await page.locator('#markdown-annotations .markdown-panel').last().locator('.markdown-panel__document').evaluate(element => element.scrollTop);
+    assert.deepEqual(await page.evaluate(() => window.markdownFixture.reveal(true)), { annotationId: 'note-2', status: 'resolved' });
+    await comment.waitFor({ state: 'visible' });
+    assert.equal(await comment.inputValue(), 'Saved second occurrence');
+    assert.equal(await comment.evaluate(element => element === document.activeElement), true);
+    const targetVisible = await target.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const pane = element.closest('.markdown-panel__document').getBoundingClientRect();
+      return rect.top >= pane.top && rect.bottom <= pane.bottom;
+    });
+    assert.ok(targetVisible, 'Remount reveal scrolls the exact second occurrence into its own pane');
+    assert.equal(await page.locator('#markdown-annotations .markdown-panel').last().locator('.markdown-panel__document').evaluate(element => element.scrollTop), otherScroll);
+    await page.screenshot({path: `/tmp/sdk-markdown-reveal-${engine.name()}.png`});
+    await comment.press('Escape');
+    await markdown.locator('.markdown-panel__document').evaluate(element => { element.scrollTop -= 30; element.dispatchEvent(new Event('scroll')); });
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#markdown-annotations .markdown-panel');
+      const marker = panel.querySelector('[data-markdown-annotation]')?.getBoundingClientRect();
+      const target = [...panel.querySelectorAll('strong')].at(-1).getBoundingClientRect();
+      return marker && Math.abs(marker.top - target.top) < 2;
+    });
+    await page.evaluate(() => window.markdownFixture.overlap());
+    await markdown.locator('[data-markdown-annotation="overlap"]').waitFor();
+    await markdown.locator('[data-markdown-annotation="note-2"]').click({ timeout: 5000 });
+    assert.equal(await comment.inputValue(), 'Saved second occurrence');
+    await comment.press('Escape');
+    await markdown.locator('[data-markdown-annotation="overlap"]').click({ timeout: 5000 });
+    assert.equal(await comment.inputValue(), 'Overlapping comment');
+    await comment.press('Escape');
+    await page.evaluate(() => window.markdownFixture.removeOverlap());
+    await page.setViewportSize({ width: 760, height: 700 });
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#markdown-annotations .markdown-panel');
+      const marker = panel.querySelector('[data-markdown-annotation]')?.getBoundingClientRect();
+      const target = [...panel.querySelectorAll('strong')].at(-1).getBoundingClientRect();
+      return marker && Math.abs(marker.left - target.right) < 2 && Math.abs(marker.top - target.top) < 2;
+    }, null, { timeout: 5000 });
+    await page.evaluate(() => {
+      const spacer = document.createElement('div'); spacer.style.height = '1000px'; document.body.append(spacer);
+      window.scrollBy(0, 40);
+    });
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#markdown-annotations .markdown-panel');
+      const marker = panel.querySelector('[data-markdown-annotation]')?.getBoundingClientRect();
+      const target = [...panel.querySelectorAll('strong')].at(-1).getBoundingClientRect();
+      return marker && Math.abs(marker.top - target.top) < 2;
+    }, null, { timeout: 5000 });
+    await page.screenshot({path: `/tmp/sdk-markdown-annotations-${engine.name()}.png`});
+    await markdown.locator('strong').first().scrollIntoViewIfNeeded();
+    await markdown.locator('strong').first().dblclick();
+    await page.keyboard.press('Shift+ArrowRight');
+    assert.equal(await page.evaluate(() => getSelection().toString()), 'repeat.');
+    await markdown.locator('[data-markdown-annotate]').click();
+    await comment.fill('Keyboard passage');
+    await page.locator('.annotation-popup button[type="submit"]').click();
+    await page.waitForFunction(() => window.markdownFixture.read()[0]?.comment === 'Keyboard passage');
+    assert.equal(await page.evaluate(() => window.markdownFixture.read()[0].text), 'repeat.', 'Keyboard completion captures the current extended passage');
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const section = document.querySelector('#markdown-annotations'); section.style.marginTop = '200px';
+      const pane = section.querySelector('.markdown-panel__document'); pane.scrollTop = 200; pane.dispatchEvent(new Event('scroll'));
+    });
+    const hiddenMarker = markdown.locator('[data-markdown-annotation="note-2"]');
+    assert.equal(await hiddenMarker.evaluate(element => getComputedStyle(element).visibility), 'hidden', 'Off-pane passage markers cannot overlay other application content');
+    await page.evaluate(async () => {
+      await window.markdownFixture.edge();
+      const section = document.querySelector('#markdown-annotations');
+      section.firstElementChild.style.cssText = 'position:fixed;right:0;bottom:0;width:220px;height:48px;display:flex';
+      section.querySelector('.markdown-panel__content p').style.textAlign = 'right';
+    });
+    const edgeText = markdown.locator('strong');
+    const edgeBounds = await edgeText.boundingBox();
+    await page.mouse.move(edgeBounds.x + 1, edgeBounds.y + edgeBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edgeBounds.x + edgeBounds.width - 1, edgeBounds.y + edgeBounds.height / 2, {steps: 8});
+    await page.mouse.up();
+    const edgeAction = markdown.locator('[data-markdown-annotate]');
+    assert.ok(await edgeAction.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    }), 'The Annotate action stays reachable at the bottom-right viewport edge');
+    await edgeAction.click();
+    await comment.fill('Edge comment');
+    await page.locator('.annotation-popup button[type="submit"]').click();
+    await page.waitForFunction(() => window.markdownFixture.read()[0]?.comment === 'Edge comment');
+    assert.equal(await page.evaluate(() => window.markdownFixture.read()[0].text), 'edge');
+    const edgeMarker = markdown.locator('[data-markdown-annotation="note-2"]');
+    assert.ok(await edgeMarker.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    }), 'The saved passage marker stays reachable at the viewport edge');
+    await edgeMarker.click();
+    assert.equal(await comment.inputValue(), 'Edge comment');
+    await comment.press('Escape');
+    console.log(engine.name() + ': Markdown native selection, retained highlight, remount edit focus and marker scroll verified.');
     await browser.close(); browser = undefined;
   }
 } finally {

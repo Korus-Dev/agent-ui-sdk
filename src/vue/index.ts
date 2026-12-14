@@ -251,3 +251,4 @@ export { createSessionConversationController, type SessionConversationClient, ty
 export { toHarnessPromptOptions } from '../host/session-prompt-options';
 
 export type { ConversationSubmissionResult } from './conversation-pane-controller';
+export type { MarkdownDocumentIdentity, MarkdownPassageAnchor, MarkdownAnnotationInput, MarkdownAnnotation, MarkdownAnnotationRevealResult } from './documents/markdown-annotations';

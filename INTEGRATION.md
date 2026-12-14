@@ -99,3 +99,7 @@ All harnesses use the same neutral session/controller composition. Keep provider
 ## Dictation ownership
 
 Microphone capture, audio worklets, transcription adapters, native speech bindings and composer dictation interactions belong to this package. Worklet assets resolve relative to the installed module in web and Electron builds. Applications supply transcription configuration, credentials and preferences through host contracts; the harness receives the transcribed prompt text.
+
+## Markdown selection annotations
+
+MarkdownPanel optionally accepts annotationDocument { id, revision }, annotatable and saved annotations. The app must version exact source content, assign/persist opaque annotation IDs and own composer dispatch. After reopening/remounting the source, await revealAnnotation(id, { edit: true }) to restore the exact passage and its existing comment editor. Handle missing/ambiguous/changed with retained captured feedback; the SDK does not rebase anchors or navigate files. See docs/api/documents.md for exported types, text offsets and limitations. Existing consumers without annotation options retain their behavior.

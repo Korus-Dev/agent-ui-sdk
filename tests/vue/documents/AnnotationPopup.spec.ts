@@ -297,4 +297,22 @@ describe('AnnotationPopup', () => {
     expect(wrapper.get<HTMLInputElement>('input').element.value).toBe('Keep this');
     wrapper.unmount();
   });
+  it('restores comment input focus and caret after a delayed transcript finishes', async () => {
+    const wrapper = mount(AnnotationPopup, { attachTo: document.body, props: { anchor: { x: 0, y: 0, width: 0, height: 0 }, initialValue: 'Before after' } });
+    try {
+      await nextTick();
+      const input = wrapper.get<HTMLInputElement>('input');
+      input.element.setSelectionRange(6, 6); await input.trigger('select');
+      voiceMock.isTranscribing!.value = true; await nextTick();
+      voiceMock.onTranscript?.('spoken'); await nextTick();
+      expect(wrapper.find('input').exists()).toBe(false);
+      voiceMock.isTranscribing!.value = false; await flushPromises();
+      const restored = wrapper.get<HTMLInputElement>('input');
+      expect(restored.element.value).toBe('Before spoken after');
+      expect(document.activeElement).toBe(restored.element);
+      expect(restored.element.selectionStart).toBe(13);
+      expect(restored.element.selectionEnd).toBe(13);
+    } finally { wrapper.unmount(); }
+  });
+
 });

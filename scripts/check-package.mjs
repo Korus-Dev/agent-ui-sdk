@@ -40,11 +40,22 @@ try {
   writeFileSync(path.join(temp, 'imports.mjs'), runtimeEntries.map(([entry]) => `await import(${JSON.stringify(specifier(entry))});`).join('\n'));
   execFileSync(process.execPath, [path.join(temp, 'imports.mjs')], { cwd: temp, stdio: 'inherit' });
   writeFileSync(path.join(temp, 'consumer.ts'), entries.map(([entry], index) => `import type * as Public${index} from '${specifier(entry)}';`).join('\n') + `
-import { Composer, ConversationPane, type ComposerState } from '${metadata.name}';
+import { MarkdownPanel, type MarkdownDocumentIdentity, type MarkdownPassageAnchor, type MarkdownAnnotationInput, type MarkdownAnnotation, type MarkdownAnnotationRevealResult, Composer, ConversationPane, type ComposerState } from '${metadata.name}';
 import { toHarnessPromptOptions } from '${metadata.name}/host';
 const draft: ComposerState = { text: '', selectionStart: 0, selectionEnd: 0 };
 void [draft, Composer, ConversationPane]; toHarnessPromptOptions({ selection: { model: 'catalog-model' } });
 type PaneProps = Parameters<typeof ConversationPane>[0];
+// Markdown annotation contract in the installed consumer, including legacy props.
+const document: MarkdownDocumentIdentity = { id: 'doc-A', revision: 'r1' };
+const anchor: MarkdownPassageAnchor = { version: 1, document, start: 0, end: 4, exact: 'text', prefix: '', suffix: '' };
+const input: MarkdownAnnotationInput = { anchor, text: 'text', comment: 'Explain' };
+const annotation: MarkdownAnnotation = { ...input, id: 'note-1' };
+type MarkdownProps = InstanceType<typeof MarkdownPanel>['$props'];
+const legacyMarkdown: MarkdownProps = { content: '# Notes' };
+const markdown: MarkdownProps = { content: 'text', annotationDocument: document, annotatable: true, annotations: [annotation], onAnnotate: (value: MarkdownAnnotationInput) => void value, onUpdateAnnotation: (value: MarkdownAnnotation) => void value };
+declare const panel: InstanceType<typeof MarkdownPanel>;
+const reveal: Promise<MarkdownAnnotationRevealResult> = panel.revealAnnotation('note-1', { edit: true });
+void [legacyMarkdown, markdown, reveal];
 const paneProps: PaneProps = { messages: [], requests: [], placeholder: 'Ask' }; void paneProps;
 `);
   // Resolve public declarations with no checkout aliases or declaration suppression.

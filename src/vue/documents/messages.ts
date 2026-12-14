@@ -1,5 +1,8 @@
 import type { BrowserTranslator } from '../../browser/ui-contracts';
 const messages: Record<string, string> = {
+    "annotate": "Annotate",
+    "annotationComment": "Markdown annotation comment",
+    "saveAnnotation": "Save annotation",
     "outline": "Outline",
     "documentOutline": "Document outline",
     "headingLevel": "{title} (heading level {level})",
