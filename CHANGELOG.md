@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
-- Use `ApprovalCard` to present your own choices in the same layout as built-in tool approvals.
+- Built on Multi Agent SDK 0.30.1.
+- Discover WebMCP tools in the in-app browser with `list-tools`. Use `call-tool` to run a tool after the host explicitly approves it. Approvals are tied to the current page.
+- Present application-defined choices with `ApprovalCard`, the same card used for built-in tool approvals.
+- Copy plain text and HTML with Electron 45 clipboard items. The bridge waits for the write to finish and continues to support synchronous clipboard writers.
 
 ## 0.30.1
 
