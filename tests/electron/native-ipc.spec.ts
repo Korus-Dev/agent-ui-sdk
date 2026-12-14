@@ -24,6 +24,10 @@ vi.mock('../../src/speech/index', async (importOriginal) => ({
   transcribeWithAppleSpeechAnalyzer: backendMocks.transcribeWithAppleSpeechAnalyzer,
 }));
 
+vi.mock('electron', () => ({
+  ClipboardItem: class { constructor(readonly data: Record<string, string>) {} },
+}));
+
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
@@ -34,6 +38,16 @@ afterEach(async () => {
 });
 
 describe('native Electron bridge', () => {
+  it('writes plain and HTML together and propagates asynchronous clipboard failures', async () => {
+    const main = new FakeMainPort();
+    const clipboard = { read: vi.fn(), write: vi.fn().mockRejectedValueOnce(new Error('clipboard unavailable')) };
+    const dispose = registerNativeIpc({ clipboard, dialog: { showOpenDialog: vi.fn() }, ipcMain: main, shell: { openExternal: vi.fn() } });
+    try {
+      await expect(main.call('agent-ui-native:copy-to-clipboard', { text: 'Copy', html: '<b>Copy</b>' })).rejects.toThrow('clipboard unavailable');
+      expect(clipboard.write).toHaveBeenCalledWith([{ data: { 'text/plain': 'Copy', 'text/html': '<b>Copy</b>' } }]);
+    } finally { dispose(); }
+  });
+
   it('owns picker, clipboard, safe external links, ingestion, and transcription handlers', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'native-ipc-test-'));
     temporaryDirectories.push(directory);

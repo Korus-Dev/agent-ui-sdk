@@ -2,7 +2,21 @@
 
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { ApprovalPrompt } from '../../src/vue';
+import { ApprovalCard, ApprovalPrompt } from '../../src/vue';
+
+it('emits the host-defined decision ID from the shared approval card', async () => {
+  const actions = [
+    { id: 'once', label: 'Allow once', primary: true },
+    { id: 'site', label: 'Always allow on this site' },
+    { id: 'deny', label: 'Deny' },
+  ] as const;
+  const wrapper = mount(ApprovalCard, { props: { summary: 'Read calendar', description: 'example.org', actions } });
+  const buttons = wrapper.findAll('button');
+  expect(buttons.map(button => button.text())).toEqual(actions.map(action => action.label));
+  await buttons[1]!.trigger('click');
+  expect(wrapper.emitted('decide')).toEqual([['site']]);
+  wrapper.unmount();
+});
 
 const approval = {
   id: 'approval-1',

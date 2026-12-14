@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserAnnotation, BrowserBounds, BrowserState, BrowserViewportBounds } from './contracts';
 import { parseBrowserViewport, type BrowserViewportRequest } from './viewport';
+import { WebMcpSession, type WebMcpToolRequest } from './web-mcp';
+export type { WebMcpToolRequest } from './web-mcp';
 export { safePartitionName } from './partition';
 
 export type BrowserPaneOptions = {
@@ -13,6 +15,7 @@ export type BrowserPaneOptions = {
   sharedPartition: string;
   preservedOrigins?: string[];
   annotationEditor?: { preload: string; load(window: BrowserWindow, query: Record<string, string>): Promise<void> };
+  approveWebMcpTool?(request: WebMcpToolRequest, window: BrowserWindow): Promise<boolean>;
   onGuestReady?(ownerId: string, browserId: string, contents: WebContents, window: BrowserWindow): Promise<void>;
   onGuestSelected?(ownerId: string, browserId: string): void;
   onAnnotation(annotation: BrowserAnnotation): void;
@@ -34,6 +37,7 @@ type HostedBrowserPane = {
   extensionsAttached: boolean;
   fileRoot: string;
   navigationEnabled: boolean;
+  webMcp?: WebMcpSession;
   presentedTitle: string | null;
   presentedUrl: string | null;
   webContents: WebContents;
@@ -268,7 +272,13 @@ export class BrowserPane {
     )) throw new Error('Invalid browser screenshot area.');
     const image = await this.requirePane(ownerId, browserId).webContents.capturePage(rect);
     if (image.isEmpty()) throw new Error('The browser screenshot is empty.');
-    clipboard.writeImage(image);
+    if ('writeImage' in clipboard && typeof clipboard.writeImage === 'function') {
+      clipboard.writeImage(image);
+      return;
+    }
+    const { ClipboardItem } = await import('electron');
+    const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' });
+    await clipboard.write([new ClipboardItem({ 'image/png': png })]);
   }
 
   setBounds(ownerId: string, browserId: string, bounds: BrowserViewportBounds): void {
@@ -355,6 +365,7 @@ export class BrowserPane {
     const key = browserPaneKey(ownerId, browserId);
     const pane = this.panes.get(key);
     if (!pane) return;
+    pane.webMcp?.close();
     await this.cancelAnnotationMode(pane);
     if (!pane.webContents.isDestroyed()) {
       pane.webContents.close();
@@ -424,6 +435,15 @@ export class BrowserPane {
   async execute(ownerId: string, browserId: string, command: string, arguments_: Record<string, unknown>): Promise<unknown> {
     const pane = this.requirePane(ownerId, browserId);
     const webContents = pane.webContents;
+    if (command === 'list-tools' || command === 'call-tool') {
+      if (!pane.navigationEnabled) throw new Error('Page tools require a browser pane.');
+      if (command === 'call-tool') {
+        if (!pane.webMcp) throw new Error('List page tools before calling one.');
+        return pane.webMcp.call(arguments_);
+      }
+      if (!pane.webMcp || pane.webMcp.closed) pane.webMcp = new WebMcpSession(pane, this.options.approveWebMcpTool);
+      return pane.webMcp.list();
+    }
     if (command === 'click') {
       const next = (this.clicks.get(webContents) ?? Promise.resolve()).catch(() => {}).then(() => this.click(pane, arguments_));
       this.clicks.set(webContents, next);

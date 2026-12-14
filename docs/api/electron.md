@@ -14,11 +14,13 @@ function registerNativeIpc(
 ): () => void;
 ```
 
+Pass the main-process Electron clipboard directly. The bridge awaits item writes on Electron 44+ and accepts legacy synchronous writers.
+
 Installs validated handlers for attachments, clipboard, external links, image previews, batch transcription and streaming speech. Returns a function that unregisters the handlers, stops speech sessions and clears the registry.
 
 ```ts
 type NativeMainDependencies = {
-  clipboard: { write(content: { html?: string; text: string }): void };
+  clipboard: NativeClipboard;
   dialog: { showOpenDialog(options): Promise<{ canceled: boolean; filePaths: string[] }> };
   ipcMain: IpcMainPort;
   shell: { openExternal(href: string): Promise<void> };

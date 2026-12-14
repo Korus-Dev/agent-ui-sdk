@@ -103,6 +103,8 @@ The renderer passes only a guest id; it never receives the guest `WebContents`. 
 
 | Command | Arguments | Result |
 | --- | --- | --- |
+| `list-tools` | none | Origin and main-frame WebMCP registrations with opaque IDs, names, descriptions, schemas and annotations |
+| `call-tool` | `id` from the list and an `input` object | Origin, tool name and output after host approval |
 | `dom` | `selector?` | URL, title and a description of the element (text, bounded HTML, rectangle) |
 | `click` | One CSS `selector` that matches exactly one element, or both `x` and `y` in viewport CSS pixels | Clicks are serialized per page |
 | `type` | `selector`, `text`, `clear?` | Types into an editable element |
@@ -112,6 +114,12 @@ The renderer passes only a guest id; it never receives the guest `WebContents`. 
 | `viewport` | `preset` or `width` and `height` | Resizes the viewport; resolves when the renderer applies it |
 
 Viewport presets are `fit`, `responsive`, `phone` (390×844), `tablet` (768×1024) and `desktop` (1280×800), or a custom size between 240–2000 by 320–2000 CSS pixels. `parseBrowserViewport` validates input.
+
+### WebMCP
+
+Use a runtime with the WebMCP debugger domain and enable the WebMCP Blink feature on browsing guests. Discovery attaches to the guest on demand. The first lookup per document waits up to 12 seconds for late registrations and returns after a 150 ms pause in the initial batch. Subsequent lookups read the live catalog immediately. Only the top-level HTTPS or loopback document participates. The host supplies `approveWebMcpTool(request, window)` to decide each invocation. Show the site, name and input in trusted UI, and dismiss it when `request.signal` aborts. Only an explicit `true` allows dispatch. Tool metadata and results come from the page and are untrusted.
+
+Catalogs and responses are limited to 1 MiB each. List again after navigation, debugger detachment or a registration change. If a call times out, check the page before repeating it.
 
 ## Annotations
 

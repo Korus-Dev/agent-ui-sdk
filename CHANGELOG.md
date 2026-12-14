@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use `ApprovalCard` to present your own choices in the same layout as built-in tool approvals.
+
 ## 0.30.1
 
 - Built on Multi Agent SDK 0.30.0. Applications using 0.29.x remain compatible.

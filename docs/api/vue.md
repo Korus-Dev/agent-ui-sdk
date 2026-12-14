@@ -117,12 +117,17 @@ With a `controller`, the matching action runs instead of the event for the actio
 | `Composer` | The prompt box |
 | `MessageList` | The transcript |
 | `Message`, `MessageTurn` | One message, one turn |
-| `ApprovalPrompt` | Approval card |
+| `ApprovalCard` | Tool approval with application-defined actions |
+| `ApprovalPrompt` | Approval for a provider request |
 | `ModelPicker` | Model, reasoning and speed list |
 | `HarnessModelSelector` | Harness tabs above a model list, in a popover |
 | `ConversationHistoryLoader` | History skeleton |
 | `ScrollToBottom` | Floating scroll button |
 | `WorkbenchLayout` | Header, body and footer layout |
+
+### ApprovalCard
+
+Pass a `summary` string and an ordered `actions` array of `{ id: string, label: string, primary?: boolean }`. The `decide` event emits the selected ID. Optional props are `description` and `details` (strings) and `disabled` (boolean). Use the `details` slot for formatted content. The application handles the decision and dismisses the card.
 
 ### Composer family
 

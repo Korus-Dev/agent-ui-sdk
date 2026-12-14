@@ -168,6 +168,7 @@ type BrowserPaneOptions = {
   sharedPartition: string;
   preservedOrigins?: string[];
   annotationEditor?: { preload: string; load(window: BrowserWindow, query: Record<string, string>): Promise<void> };
+  approveWebMcpTool?(request: WebMcpToolRequest, window: BrowserWindow): Promise<boolean>;
   onGuestReady?(ownerId, browserId, contents: WebContents, window: BrowserWindow): Promise<void>;
   onGuestSelected?(ownerId, browserId): void;
   onAnnotation(annotation: BrowserAnnotation): void;
@@ -177,4 +178,6 @@ type BrowserPaneOptions = {
 
 `open` and `openVisualization` verify that the guest is a `webview` of the given window, owned by the partition `partitionFor` returns, before accepting it. Visualizations are read from disk, limited to 1 MiB and loaded without navigation.
 
-`execute` commands: `dom`, `click`, `type`, `scroll`, `screenshot`, `console` and `viewport`. See [Driving the browser from an agent](/guide/browser#driving-the-browser-from-an-agent).
+`WebMcpToolRequest` contains `ownerId`, `browserId`, `origin` and `name` (strings), `input` (an object) and `signal` (an AbortSignal for the document lifetime).
+
+`execute` commands: `list-tools`, `call-tool`, `dom`, `click`, `type`, `scroll`, `screenshot`, `console` and `viewport`. See [Driving the browser from an agent](/guide/browser#driving-the-browser-from-an-agent).

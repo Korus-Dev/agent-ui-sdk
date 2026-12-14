@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +12,7 @@ const electronMocks = vi.hoisted(() => {
   const guests = new Map<number, WebContentsMock>();
   const sessions = new Map<string, object>();
   const writeImage = vi.fn();
+  const clipboard = { writeImage, write: vi.fn() };
   class BrowserWindowMock {
     static instances: BrowserWindowMock[] = [];
     readonly close = vi.fn(() => {
@@ -45,12 +47,12 @@ const electronMocks = vi.hoisted(() => {
     focus = vi.fn();
     isFocused = () => this.focus.mock.calls.length > 0;
     private debuggerAttached = false;
-    debugger = {
+    debugger = Object.assign(new EventEmitter(), {
       isAttached: vi.fn(() => this.debuggerAttached),
       attach: vi.fn(() => { this.debuggerAttached = true; }),
       detach: vi.fn(() => { this.debuggerAttached = false; }),
       sendCommand: vi.fn(async (_method: string, _params: unknown) => ({})),
-    };
+    });
     getTitle = vi.fn(() => this.url ? `Title for ${this.url}` : '');
     getType = vi.fn(() => 'webview');
     getURL = vi.fn(() => this.url);
@@ -103,12 +105,13 @@ const electronMocks = vi.hoisted(() => {
     return value;
   }
 
-  return { BrowserWindowMock, createGuest, fromPartition, guests, sessions, writeImage };
+  return { BrowserWindowMock, createGuest, fromPartition, guests, sessions, writeImage, clipboard };
 });
 
 vi.mock('electron', () => ({
   BrowserWindow: electronMocks.BrowserWindowMock,
-  clipboard: { writeImage: electronMocks.writeImage },
+  clipboard: electronMocks.clipboard,
+  ClipboardItem: class { constructor(readonly data: Record<string, Blob>) {} },
   session: { fromPartition: electronMocks.fromPartition },
   webContents: { fromId: (id: number) => electronMocks.guests.get(id) },
 }));
@@ -124,6 +127,80 @@ beforeEach(() => {
 });
 
 describe('browser pane helpers', () => {
+  it('collects late WebMCP registrations on the first lookup and stops waiting on navigation', async () => {
+    const owner = { webContents: {} };
+    const guest = electronMocks.createGuest(owner, 62);
+    guest.debugger.sendCommand.mockImplementation(async method => method === 'Page.getFrameTree'
+      ? { frameTree: { frame: { id: 'top', url: guest.getURL() } } } : {});
+    const pane = new BrowserPane({ onAnnotation: vi.fn(), approveWebMcpTool: async () => false });
+    await pane.open(owner as never, 'agent-one', 'primary', 'https://example.com/', '', 62);
+    const list = () => pane.execute('agent-one', 'primary', 'list-tools', {});
+    const add = (frameId: string, name: string) => guest.debugger.emit('message', {}, 'WebMCP.toolsAdded', { tools: [{ frameId, name }] });
+    vi.useFakeTimers();
+    try {
+      const first = list();
+      await vi.advanceTimersByTimeAsync(10);
+      add('child', 'hidden');
+      await vi.advanceTimersByTimeAsync(6100);
+      add('top', 'instructions');
+      await vi.advanceTimersByTimeAsync(10);
+      add('top', 'status');
+      await vi.advanceTimersByTimeAsync(500);
+      await expect(first).resolves.toMatchObject({ tools: [{ name: 'instructions' }, { name: 'status' }] });
+      await expect(list()).resolves.toMatchObject({ tools: [{ name: 'instructions' }, { name: 'status' }] });
+      guest.emit('did-start-navigation', { isMainFrame: true });
+      const pending = list();
+      await vi.advanceTimersByTimeAsync(1);
+      guest.emit('did-start-navigation', { isMainFrame: true });
+      await expect(pending).rejects.toThrow(/stale/i);
+      const empty = list();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await expect(empty).resolves.toMatchObject({ tools: [] });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); await pane.closeAll(); }
+  });
+
+  it('binds each WebMCP approval to one main-frame registration and one document', async () => {
+    const owner = { webContents: {} };
+    const guest = electronMocks.createGuest(owner, 61);
+    const tool = { frameId: 'top', name: 'lookup', inputSchema: { type: 'object' } };
+    const notify = (event: string, params: object) => guest.debugger.emit('message', {}, 'WebMCP.' + event, params);
+    guest.debugger.sendCommand.mockImplementation(async method => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'top', url: 'https://example.com/' } } };
+      if (method === 'WebMCP.enable') notify('toolsAdded', { tools: [tool, { ...tool, frameId: 'child', name: 'hidden' }] });
+      if (method === 'WebMCP.invokeTool') return { invocationId: 'first' };
+      return {};
+    });
+    const approve = vi.fn(async () => false);
+    const pane = new BrowserPane({ onAnnotation: vi.fn(), approveWebMcpTool: approve });
+    await pane.open(owner as never, 'agent-one', 'primary', 'https://example.com/', '', 61);
+    const run = (command: string, args = {}) => pane.execute('agent-one', 'primary', command, args);
+    const list = await run('list-tools') as { tools: { id: string }[] };
+    expect(list).toMatchObject({ origin: 'https://example.com', tools: [{ name: 'lookup', inputSchema: tool.inputSchema }] });
+    const args = { id: list.tools[0]!.id, input: { q: 'hello' } };
+    await expect(run('call-tool', args)).rejects.toThrow(/denied/i);
+    expect(approve).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'agent-one', origin: 'https://example.com', name: 'lookup', input: args.input }), owner);
+    approve.mockResolvedValue(true);
+    const result = run('call-tool', args);
+    await vi.waitFor(() => expect(guest.debugger.sendCommand).toHaveBeenCalledWith('WebMCP.invokeTool', { frameId: 'top', toolName: 'lookup', input: args.input }));
+    await expect(run('call-tool', args)).rejects.toThrow(/pending/);
+    notify('toolResponded', { invocationId: 'first', status: 'Completed', output: 'ok' });
+    expect(await result).toMatchObject({ output: 'ok' });
+    approve.mockImplementationOnce(async () => {
+      notify('toolsRemoved', { tools: [tool] });
+      notify('toolsAdded', { tools: [tool] });
+      return true;
+    });
+    await expect(run('call-tool', args)).rejects.toThrow(/stale/i);
+    await expect(run('call-tool', args)).rejects.toThrow(/stale/i);
+    expect(approve).toHaveBeenCalledTimes(3);
+    notify('toolsAdded', { tools: [{ ...tool, description: 'x'.repeat(1_100_000) }] });
+    await expect(run('list-tools')).rejects.toThrow(/too large/);
+    guest.emit('did-start-navigation', { isMainFrame: true });
+    expect(guest.debugger.isAttached()).toBe(false);
+    expect(guest.debugger.sendCommand.mock.calls.filter(([method]) => method === 'WebMCP.invokeTool')).toHaveLength(1);
+  });
+
   it('allows loaded extension resource redirects in browser subframes while retaining navigation boundaries', async () => {
     // Dynamic extension URLs redirect to the real extension origin. Blocking
     // that subframe redirect prevents inline autofill; allowing it at the top
@@ -453,7 +530,7 @@ describe('browser pane helpers', () => {
     expect(() => pane.setZoom('agent-one', 'primary', 0)).toThrow('between 50% and 300%');
     expect(() => pane.setZoom('agent-two', 'primary', 125)).toThrow('Browser is not open');
 
-    const image = { isEmpty: vi.fn(() => false) };
+    const image = { isEmpty: vi.fn(() => false), toPNG: () => Buffer.from([1, 2, 3]) };
     guest.capturePage.mockResolvedValue(image);
     const rect = { x: 12, y: 24, width: 180, height: 90 };
     await pane.copyScreenshot('agent-one', 'primary', rect);
@@ -464,6 +541,14 @@ describe('browser pane helpers', () => {
     expect(guest.capturePage).toHaveBeenLastCalledWith(undefined);
     expect(electronMocks.writeImage).toHaveBeenCalledTimes(2);
 
+    // Electron 44+ accepts only ClipboardItems, with an asynchronous write.
+    const legacy = electronMocks.clipboard.writeImage;
+    Reflect.deleteProperty(electronMocks.clipboard, 'writeImage');
+    try {
+      electronMocks.clipboard.write.mockRejectedValueOnce(new Error('write failed'));
+      await expect(pane.copyScreenshot('agent-one', 'primary')).rejects.toThrow('write failed');
+      expect(electronMocks.clipboard.write.mock.calls[0]![0][0].data['image/png']).toMatchObject({ type: 'image/png', size: 3 });
+    } finally { electronMocks.clipboard.writeImage = legacy; }
     await expect(pane.copyScreenshot('agent-two', 'primary')).rejects.toThrow('Browser is not open');
     await expect(pane.copyScreenshot('agent-one', 'primary', { x: -1, y: 0, width: 1, height: 1 })).rejects.toThrow('Invalid browser screenshot area');
     image.isEmpty.mockReturnValue(true);
@@ -684,7 +769,7 @@ describe('browser pane helpers', () => {
 });
 
 class BrowserPane extends NativeBrowserPane {
-  constructor(options: Pick<import('../../src/browser/electron').BrowserPaneOptions, 'onAnnotation' | 'onViewportRequest' | 'onGuestReady' | 'onGuestSelected'>) {
+  constructor(options: Pick<import('../../src/browser/electron').BrowserPaneOptions, 'onAnnotation' | 'onViewportRequest' | 'onGuestReady' | 'onGuestSelected' | 'approveWebMcpTool'>) {
     super({ ...options, partitionFor: (id, visualization) => visualization ? 'example-visualization-' + id : 'persist:example-browser', sharedPartition: 'persist:example-browser',
       preservedOrigins: ['chrome-extension://nngceckbapebfimnlniiiahkandclblb', 'chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa'],
       annotationEditor: { preload: '/app/preload.js', load: async (overlay, query) => {

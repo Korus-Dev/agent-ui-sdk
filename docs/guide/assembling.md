@@ -189,12 +189,18 @@ A few things to notice:
 
 Often you want the pane everywhere except one region. Pass your own component through a slot instead of re-assembling everything.
 
-Replace the composer entirely, keeping the transcript, history, requests and queue:
+To show an application approval in place of the entire footer, import `ApprovalCard` from `@korus-dev/agent-ui-sdk`. Put the condition on the slot so clearing the request restores the composer and any pending built-in approvals.
 
 ```vue
 <ConversationPane :controller="binding.controller">
-  <template #composer-replacement>
-    <MyCommandBar @send="prompt => binding.controller.actions.submit?.(prompt)" />
+  <template v-if="pending" #composer-replacement>
+    <ApprovalCard
+      :summary="pending.toolName"
+      :description="pending.site"
+      :actions="pending.actions"
+      :disabled="deciding"
+      @decide="decide"
+    />
   </template>
 </ConversationPane>
 ```

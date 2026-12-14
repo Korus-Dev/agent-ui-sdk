@@ -3,6 +3,7 @@ export { default as HarnessModelSelector, type HarnessChoice } from './component
 export type { ModelSelection } from './model-selection';
 export { default as Composer } from './components/Composer.vue';
 export type { ComposerState } from './composer-state';
+export { default as ApprovalCard } from './chat/ChatApprovalCard.vue';
 export { default as ApprovalPrompt } from './components/ApprovalPrompt.vue';
 export { default as ConversationPane } from './components/ConversationPane.vue';
 export {

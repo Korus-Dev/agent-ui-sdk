@@ -32,9 +32,15 @@ export type NativeDialog = {
   }): Promise<{ canceled: boolean; filePaths: string[] }>;
 };
 
-export type NativeClipboard = {
+type ItemClipboard = Pick<import('electron').Clipboard, 'read' | 'write'>;
+export type NativeClipboard = ItemClipboard | {
   write(content: { html?: string; text: string }): void;
 };
+
+// Legacy Electron also provides read(), but keeps the synchronous format API.
+function usesClipboardItems(clipboard: NativeClipboard): clipboard is ItemClipboard {
+  return 'read' in clipboard && !('availableFormats' in clipboard);
+}
 
 export type NativeShell = {
   openExternal(href: string): Promise<void>;
@@ -98,9 +104,15 @@ export function registerNativeIpc(
   const speech = createSpeechSessions({ ...options, maxAudioBytes });
   const unregister = registerIpcMainHandlers<NativeRequests>(dependencies.ipcMain, {
     ...speech.handlers,
-    [channels.copyToClipboard]: (_event, value) => {
+    [channels.copyToClipboard]: async (_event, value) => {
       const content = clipboardContent(value);
-      dependencies.clipboard.write(content);
+      const { clipboard } = dependencies;
+      if (!usesClipboardItems(clipboard)) return clipboard.write(content);
+      const { ClipboardItem } = await import('electron');
+      await clipboard.write([new ClipboardItem({
+        'text/plain': content.text,
+        ...(content.html ? { 'text/html': content.html } : {}),
+      })]);
     },
     [channels.ingestAttachments]: async (_event, value) => {
       const inputs = attachmentInputs(value, maxAttachmentBytes, maxTotalAttachmentBytes);
