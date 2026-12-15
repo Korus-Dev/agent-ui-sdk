@@ -9,7 +9,7 @@
   />
   <section v-else class="agent-ui-theme chat-tool-group">
     <component
-      v-if="props.toolCalls.length === 0 || headerToolCall || completedToolCalls.length > 0"
+      v-if="rows.length === 0 || headerToolCall || completedToolCalls.length > 0"
       :is="canExpand && !headerToolCall ? 'button' : 'div'"
       class="chat-tool-group__header"
       data-appearance="text"
@@ -86,6 +86,7 @@
         v-for="toolCall in statusToolCalls"
         :key="toolCall.id"
         class="chat-tool-group__running-item"
+        :data-running-group="groupTitle in toolCall && isActiveToolCall(toolCall) || undefined"
       >
         <div class="chat-tool-group__running-item-content">
           <ChatToolCall
@@ -106,7 +107,7 @@
 
 <script setup lang="ts">
 import { ChevronDown, ChevronUp } from '../shared/icons/app-icons'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import type { ClientRequestResponse } from './contracts'
 import type { ConversationLink } from './contracts'
 import ChatAnimatedDiffStat from './ChatAnimatedDiffStat.vue'
@@ -115,6 +116,7 @@ import ChatToolCall from './ChatToolCall.vue'
 import { getToolGroupLineDiff, parseToolStatusDescriptor } from './tool-status'
 import type { MessageToolCall } from './types'
 import { getMessageToolCallArgs } from './types'
+import { defaultToolPresentationResolver, groupTitle, pendingApprovalItemsKey, streamingToolIdKey, useToolPresentation, type ToolPresentation } from './tool-presentation'
 import { useToolCallDetails } from './tool-call-details'
 
 // Stryker disable all: Vue compiler macros cannot be wrapped in mutation activation branches.
@@ -135,30 +137,70 @@ const emit = defineEmits<{
 
 const expanded = ref(false)
 function captureStatusHeight(element: Element) {
-  (element as HTMLElement).style.setProperty('--tool-status-height', `${element.getBoundingClientRect().height}px`)
+  if (element.hasAttribute('data-running-group')) element.setAttribute('hidden', '')
+  else (element as HTMLElement).style.setProperty('--tool-status-height', `${element.getBoundingClientRect().height}px`)
 }
 const recentlyCompletedIds = ref<ReadonlySet<string>>(new Set())
 const recentCompletionTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const recentCompletionRetentionMs = 3_000
-let previousActiveIds = new Set(props.toolCalls.filter(isActiveToolCall).map((toolCall) => toolCall.id))
 const providedToolDetails = useToolCallDetails()
 const toolDetailsEnabled = computed(() => props.showToolDetails ?? providedToolDetails.value)
 
-const isSingleTool = computed(() => props.toolCalls.length === 1)
-const singleConfirmationToolCall = computed(() => {
-  if (!isSingleTool.value || !props.toolCalls[0] || !isConfirmationTool(props.toolCalls[0])) {
-    return undefined
+const present = useToolPresentation()
+const streamingId = inject(streamingToolIdKey, undefined)
+const approvals = inject(pendingApprovalItemsKey, undefined)
+const runs = computed(() => {
+  if (toolDetailsEnabled.value || present === defaultToolPresentationResolver) return
+  const result: { group?: ToolPresentation['group'], calls: MessageToolCall[] }[] = []
+  for (const toolCall of props.toolCalls) {
+    const { id, itemId, kind, metadata, state, status } = toolCall
+    const descriptor = parseToolStatusDescriptor(status)
+    const group = (state === 'running' || state === 'completed') && !approvals?.value.has(itemId ?? id)
+      && !descriptor?.params?.requestId && !metadata?.requestId && descriptor?.action !== 'confirm_tool'
+      ? present({ toolCall, descriptor, kind, metadata })?.group : undefined
+    const last = result.at(-1)
+    if (group && last?.group?.key === group.key) last.calls.push(toolCall)
+    else result.push({ group, calls: [toolCall] })
   }
-
-  return props.toolCalls[0]
+  return result
 })
-const completedToolCalls = computed(() => props.toolCalls.filter((toolCall) => !isActiveToolCall(toolCall)))
+const liveTail = computed(() => {
+  const tail = runs.value?.at(-1)
+  if (tail?.group && (!streamingId || streamingId.value === tail.calls.at(-1)?.id)) return tail.calls
+})
+const inFlight = computed(() => liveTail.value?.some(isActiveToolCall))
+const settling = ref(false)
+watch([inFlight, () => props.toolCalls.length], ([active, size], [wasActive, oldSize], onCleanup) => {
+  settling.value = active === false && (size > oldSize || (size === oldSize && !!wasActive))
+  if (!settling.value) return
+  const timer = setTimeout(() => { settling.value = false }, 300)
+  onCleanup(() => clearTimeout(timer))
+}, { flush: 'sync' })
+
+const rows = computed<MessageToolCall[]>(() => runs.value?.flatMap(({ group, calls }) => {
+  if (!group) return calls
+  const first = calls[0]!
+  if (calls === liveTail.value && (inFlight.value || settling.value)) {
+    return [{ ...first, state: 'running' as const, done: false, [groupTitle]: group.runningTitle }]
+  }
+  const completed = calls.filter(call => !isActiveToolCall(call))
+  if (!completed.length) return []
+  const row = { ...completed[0]!, id: first.id }
+  return completed.length === 1 ? [row] : [{ ...row, [groupTitle]: group.completedTitle(completed.length) }]
+}) ?? props.toolCalls)
+
+const isSingleTool = computed(() => rows.value.length === 1)
+const singleConfirmationToolCall = computed(() => {
+  const first = rows.value[0]
+  return isSingleTool.value && first && isConfirmationTool(first) ? first : undefined
+})
+const completedToolCalls = computed(() => rows.value.filter((toolCall) => !isActiveToolCall(toolCall)))
 const headerToolCall = computed(() => (
   !props.activityTitle && isSingleTool.value && completedToolCalls.value.length === 1
-    ? props.toolCalls[0]
+    ? rows.value[0]
     : undefined
 ))
-const statusToolCalls = computed(() => props.toolCalls.filter((toolCall) => (
+const statusToolCalls = computed(() => rows.value.filter((toolCall) => (
   isActiveToolCall(toolCall)
   || (
     !expanded.value
@@ -170,8 +212,8 @@ const statusContainerVisible = ref(statusToolCalls.value.length > 0)
 const lineDiff = computed(() => getToolGroupLineDiff(props.toolCalls))
 const canExpand = computed(() => (
   Boolean(props.activityTitle)
-  || props.toolCalls.length > 1
-  || (toolDetailsEnabled.value && props.toolCalls.some(hasToolDetails))
+  || rows.value.length > 1
+  || (toolDetailsEnabled.value && rows.value.some(hasToolDetails))
 ))
 const summary = computed(() => {
   if (completedToolCalls.value.length > 0) {
@@ -183,22 +225,15 @@ const summary = computed(() => {
 })
 
 watch(
-  () => props.toolCalls.map((toolCall) => ({ id: toolCall.id, active: isActiveToolCall(toolCall) })),
-  (toolStates) => {
-    const currentIds = new Set(toolStates.map((toolCall) => toolCall.id))
-    const currentActiveIds = new Set(
-      toolStates.filter((toolCall) => toolCall.active).map((toolCall) => toolCall.id),
-    )
-
-    for (const id of previousActiveIds) {
-      if (!currentActiveIds.has(id) && currentIds.has(id)) retainCompletedTool(id)
+  () => new Map(rows.value.map(call => [call.id, isActiveToolCall(call)])),
+  (current, previous) => {
+    for (const [id, active] of current) {
+      if (active) clearRecentCompletion(id)
+      else if (previous.get(id)) retainCompletedTool(id)
     }
-    for (const id of currentActiveIds) clearRecentCompletion(id)
     for (const id of recentlyCompletedIds.value) {
-      if (!currentIds.has(id)) clearRecentCompletion(id)
+      if (!current.has(id)) clearRecentCompletion(id)
     }
-
-    previousActiveIds = currentActiveIds
   },
   { flush: 'sync' },
 )

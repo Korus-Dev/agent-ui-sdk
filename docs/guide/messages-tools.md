@@ -57,7 +57,7 @@ Partial replies (`partial_answer`) appear inline as the assistant works. When a 
 Tool groups preserve the chronological relationship between work and final output: a turn shows "Working" with its elapsed time and then "Done · 1m 49s" above its work. When the harness states each text part's phase (`capabilities.workPhases`), the work collapses under that summary ("Done · View details") with the final answer after it. Without stated phases the work stays visible and there is no toggle; the pane treats text after the last tool or reasoning step as the answer, and shows each `reasoning` part's text inline, in order, as a normal paragraph between the text and tool parts. A harness that states phases keeps its reasoning as short work summaries that title the tool group.
 
 - Raw tool inputs and outputs are **hidden by default**. `provideToolCallDetails(true)` enables disclosure for a trusted subtree; review sensitive content before enabling it.
-- `provideToolPresentation` customizes icons and titles without replacing grouping or streaming behavior. See [Vue providers](/guide/vue-providers#tool-presentation).
+- `provideToolPresentation` customizes icons and titles and can group consecutive calls into one row. See [Vue providers](/guide/vue-providers#tool-presentation).
 - `toolVisibility` hides specific calls from the transcript only. It never affects what the harness runs.
 - The `messages.toolBlocks` presentation flag hides tool blocks entirely.
 

@@ -57,10 +57,12 @@ type ToolPresentationResolver = (context: {
   descriptor?: ToolStatusDescriptor;
   kind?: string;
   metadata?: Readonly<Record<string, unknown>>;
-}) => { icon?: Component | null; title?: string } | undefined;
+}) => ToolPresentation | undefined;
 ```
 
-Return `undefined` to retain defaults, `{ icon: null }` to suppress the icon, or a title and icon override. Grouping, streaming behavior and the rest of the row stay SDK-owned.
+Return `undefined` to retain defaults, `{ icon: null }` to suppress the icon, or a title and icon override.
+
+Set [`group`](/api/vue#providers) to show neighboring calls with the same key in one row. The running title stays visible for 300 ms after the last call completes, unless another action starts or the turn ends. One success keeps its own title. Multiple successes use `completedTitle(count)`. Approvals and failures stay separate, and raw details show every call.
 
 The default presentation uses semantic tool actions for verbs and icons and reports failed and canceled outcomes even when no action descriptor is available.
 

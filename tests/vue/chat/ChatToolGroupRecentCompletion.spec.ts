@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { mount, type VueWrapper } from '@vue/test-utils';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, nextTick, shallowRef } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { provideToolPresentation } from '../../../src/vue/chat/tool-presentation';
 import ChatToolGroup from '../../../src/vue/chat/ChatToolGroup.vue';
 import type { MessageToolCall } from '../../../src/vue/chat/types';
 
@@ -243,6 +244,43 @@ describe('ChatToolGroup recent completions', () => {
     wrapper.getComponent(TransitionGroupStub).vm.$emit('after-leave');
     await wrapper.vm.$nextTick();
     expect(wrapper.find('.chat-tool-group__running').exists()).toBe(false);
+  });
+
+  it('keeps one row through short pauses, then counts only neighboring successes and preserves raw details', async () => {
+    vi.useFakeTimers();
+    const calls = shallowRef([runningTool]);
+    const details = shallowRef(false);
+    const wrapper = mount(defineComponent({
+      setup() {
+        provideToolPresentation(() => ({
+          group: { key: 'run', runningTitle: 'Running…', completedTitle: count => `Ran ${count} commands` },
+        }));
+        return () => h(ChatToolGroup, { toolCalls: calls.value, showToolDetails: details.value });
+      },
+    }));
+    const row = wrapper.get('.chat-tool-group__running-item');
+    expect(row.text()).toBe('Running…');
+    calls.value = [newlyCompletedTool];
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(200);
+    calls.value = [newlyCompletedTool, completedTool];
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(299);
+    expect(wrapper.get('.chat-tool-group__running-item').element).toBe(row.element);
+    expect(row.text()).toBe('Running…');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(wrapper.get('.chat-tool-group__header').text()).toBe('Ran 2 commands');
+
+    const failed = { ...completedTool, id: 'failed', state: 'error' as const };
+    calls.value = [...calls.value, failed, { ...completedTool, id: 'last' }];
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(300);
+    const history = wrapper.get('.chat-tool-group__body');
+    expect(history.findAll('.chat-tool-call')).toHaveLength(3);
+    details.value = true;
+    await nextTick();
+    expect(history.findAll('.chat-tool-call')).toHaveLength(4);
+    wrapper.unmount();
   });
 
   it('moves a newly completed tool directly into an expanded group without duplication', async () => {

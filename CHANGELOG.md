@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use `ToolPresentation.group` to show consecutive tool calls in one row with a steady running title and a count of completed work. Raw tool details still show every call.
+
 ## 0.31.0
 
 - Built on Multi Agent SDK 0.30.1.

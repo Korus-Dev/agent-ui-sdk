@@ -101,7 +101,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useChatTranslate } from './chat-i18n'
-import { useToolPresentation } from './tool-presentation'
+import { groupTitle, useToolPresentation } from './tool-presentation'
 import { ChevronDown, ChevronUp } from '../shared/icons/app-icons'
 import type { ClientRequestResponse, ConversationLink } from './contracts'
 import ChatFoldTransition from './ChatFoldTransition.vue'
@@ -165,7 +165,9 @@ const isUserInputRequest = computed(() => (
   ))
 ))
 const titleParts = computed(() => {
-  if (toolPresentation.value?.title !== undefined) {
+  if (groupTitle in props.toolCall && typeof props.toolCall[groupTitle] === 'string') return { title: props.toolCall[groupTitle] }
+  const failed = props.toolCall.state === 'error' || props.toolCall.state === 'canceled'
+  if (toolPresentation.value?.title !== undefined && !(failed && toolPresentation.value.group)) {
     return { title: toolPresentation.value.title }
   }
   const descriptor = statusDescriptor.value
