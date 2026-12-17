@@ -9,7 +9,7 @@ export type MarkdownPassageAnchor = {
   suffix: string;
 };
 export type MarkdownAnnotationInput = { anchor: MarkdownPassageAnchor; text: string; comment: string };
-export type MarkdownAnnotation = MarkdownAnnotationInput & { id: string };
+export type MarkdownAnnotation = MarkdownAnnotationInput & { id: string; number?: number };
 export type MarkdownAnnotationRevealResult = { annotationId: string; status: 'resolved' | 'missing' | 'ambiguous' | 'changed' };
 
 const excluded = 'button,input,textarea,select,svg,.katex,[hidden],[aria-hidden="true"]';

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Select Markdown passages to add comments. Saved passages stay highlighted with numbered markers. Open a comment from its marker or text, and share numbering and editing with a composer review list.
+
 ## 0.32.0
 
 - Built on Multi Agent SDK 0.31.0.

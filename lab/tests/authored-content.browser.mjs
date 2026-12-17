@@ -284,29 +284,70 @@ try {
     await page.mouse.move(bounds.x + bounds.width - 1, bounds.y + bounds.height / 2, { steps: 12 });
     await page.mouse.up();
     const action = markdown.locator('[data-markdown-annotate]');
-    await page.evaluate(() => document.body.style.setProperty('--agent-ui-state-hover', 'rgb(100, 120, 140)'));
-    await action.hover();
-    assert.equal(await action.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(100, 120, 140)', 'Annotate follows the shared interactive hover material');
-    await action.click();
+    await page.evaluate(() => {
+      document.body.style.setProperty('--agent-ui-state-hover', 'rgb(0 0 0 / 8%)');
+      document.body.style.setProperty('--agent-ui-state-pressed', 'rgb(0 0 0 / 16%)');
+    });
+    async function checkOpaque(control) {
+      const alpha = () => control.evaluate(element => {
+        const context = document.createElement('canvas').getContext('2d');
+        context.fillStyle = getComputedStyle(element).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[3];
+      });
+      await control.hover();
+      assert.equal(await alpha(), 255, 'Hover must stay opaque over document text');
+      await page.mouse.down();
+      assert.equal(await alpha(), 255, 'Pressed controls must stay opaque');
+      await page.mouse.up();
+    }
+    await checkOpaque(action);
     const comment = page.locator('.annotation-popup input');
     await comment.waitFor({ state: 'visible' });
+    assert.equal(await comment.getAttribute('placeholder'), 'What should change?');
     assert.equal(await comment.evaluate(element => element === document.activeElement), true);
-    assert.equal(await page.evaluate(() => CSS.highlights.get('code-annotation-focus')?.size), 1,
+    assert.equal(await page.evaluate(() => CSS.highlights.get('markdown-annotation-focus')?.size), 1,
       'The native selected passage stays highlighted while its comment is focused');
     await comment.fill('Saved second occurrence');
     await page.evaluate(() => {
       document.body.style.setProperty('--agent-ui-primary-container-color', '#0f2f4f');
       document.body.style.setProperty('--agent-ui-on-primary-container-color', '#dce7ff');
     });
-    assert.equal(await target.evaluate(element => getComputedStyle(element, '::highlight(code-annotation-focus)').backgroundColor), 'rgb(15, 47, 79)', 'Passage paint follows the shared semantic highlight material');
-    assert.equal(await target.evaluate(element => getComputedStyle(element, '::highlight(code-annotation-focus)').color), 'rgb(220, 231, 255)');
+    assert.equal(await target.evaluate(element => getComputedStyle(element, '::highlight(markdown-annotation-focus)').backgroundColor), 'rgb(15, 47, 79)', 'Passage paint follows the shared semantic highlight material');
+    assert.equal(await target.evaluate(element => getComputedStyle(element, '::highlight(markdown-annotation-focus)').color), 'rgb(220, 231, 255)');
     await page.screenshot({path: `/tmp/sdk-markdown-selection-${engine.name()}.png`});
     await page.locator('.annotation-popup button[type="submit"]').click();
     await page.waitForFunction(() => window.markdownFixture.read().length === 1);
     const savedPassage = await page.evaluate(() => window.markdownFixture.read()[0]);
     assert.equal(savedPassage.text, 'repeat');
     assert.equal(savedPassage.anchor.document.id, 'doc-A');
+    const numbered = markdown.locator('[data-markdown-annotation="note-2"]');
+    assert.equal(await numbered.textContent(), '1');
+    assert.equal(await numbered.getAttribute('title'), savedPassage.comment);
+    assert.equal(await page.evaluate(() => [...CSS.highlights.get('markdown-annotations')][0].toString()), 'repeat');
+    await checkOpaque(numbered);
+    await comment.press('Escape');
+    await target.hover();
+    assert.equal(await target.evaluate(element => element.closest('.markdown-panel__content').title), savedPassage.comment);
+    await target.click();
+    await page.clock.runFor(300);
+    await comment.waitFor({ timeout: 2500 });
+    assert.equal(await comment.inputValue(), savedPassage.comment);
+    await comment.press('Escape');
+    await target.dblclick();
+    await page.clock.runFor(300);
+    await action.waitFor({ timeout: 2500 });
+    assert.equal(await page.evaluate(() => getSelection().toString().trim()), 'repeat');
+    await action.click();
+    assert.equal(await comment.inputValue(), '', 'Selecting an annotated word starts a new comment');
+    await comment.press('Escape');
     await page.evaluate(() => window.markdownFixture.remount());
+    await markdown.locator('.markdown-panel__document').evaluate(element => { element.scrollTop = 0; });
+    await page.evaluate(() => window.markdownFixture.reveal());
+    assert.equal(await page.evaluate(() => CSS.highlights.get('markdown-annotation-focus')?.size), 1);
+    await page.clock.runFor(2000);
+    assert.equal(await page.evaluate(() => CSS.highlights.has('markdown-annotation-focus')), false);
+    assert.equal(await page.evaluate(() => CSS.highlights.get('markdown-annotations')?.size), 1);
     await markdown.locator('.markdown-panel__document').evaluate(element => { element.scrollTop = 0; });
     const otherScroll = await page.locator('#markdown-annotations .markdown-panel').last().locator('.markdown-panel__document').evaluate(element => element.scrollTop);
     assert.deepEqual(await page.evaluate(() => window.markdownFixture.reveal(true)), { annotationId: 'note-2', status: 'resolved' });
@@ -327,7 +368,7 @@ try {
       const panel = document.querySelector('#markdown-annotations .markdown-panel');
       const marker = panel.querySelector('[data-markdown-annotation]')?.getBoundingClientRect();
       const target = [...panel.querySelectorAll('strong')].at(-1).getBoundingClientRect();
-      return marker && Math.abs(marker.top - target.top) < 2;
+      return marker && Math.abs(marker.top + 7 - target.top) < 2;
     });
     await page.evaluate(() => window.markdownFixture.overlap());
     await markdown.locator('[data-markdown-annotation="overlap"]').waitFor();
@@ -343,7 +384,7 @@ try {
       const panel = document.querySelector('#markdown-annotations .markdown-panel');
       const marker = panel.querySelector('[data-markdown-annotation]')?.getBoundingClientRect();
       const target = [...panel.querySelectorAll('strong')].at(-1).getBoundingClientRect();
-      return marker && Math.abs(marker.left - target.right) < 2 && Math.abs(marker.top - target.top) < 2;
+      return marker && Math.abs(marker.left - 2 - target.right) < 2 && Math.abs(marker.top + 7 - target.top) < 2;
     }, null, { timeout: 5000 });
     await page.evaluate(() => {
       const spacer = document.createElement('div'); spacer.style.height = '1000px'; document.body.append(spacer);
@@ -353,7 +394,7 @@ try {
       const panel = document.querySelector('#markdown-annotations .markdown-panel');
       const marker = panel.querySelector('[data-markdown-annotation]')?.getBoundingClientRect();
       const target = [...panel.querySelectorAll('strong')].at(-1).getBoundingClientRect();
-      return marker && Math.abs(marker.top - target.top) < 2;
+      return marker && Math.abs(marker.top + 7 - target.top) < 2;
     }, null, { timeout: 5000 });
     await page.screenshot({path: `/tmp/sdk-markdown-annotations-${engine.name()}.png`});
     await markdown.locator('strong').first().scrollIntoViewIfNeeded();
@@ -372,6 +413,30 @@ try {
     });
     const hiddenMarker = markdown.locator('[data-markdown-annotation="note-2"]');
     assert.equal(await hiddenMarker.evaluate(element => getComputedStyle(element).visibility), 'hidden', 'Off-pane passage markers cannot overlay other application content');
+    await markdown.locator('h1').evaluate(element => {
+      element.style.textAlign = 'right';
+      element.closest('.markdown-panel__document').scrollTop = 0;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    await action.click();
+    await comment.fill('Heading comment');
+    await comment.press('Enter');
+    await page.waitForFunction(() => window.markdownFixture.read()[0]?.comment === 'Heading comment');
+    const outline = markdown.locator('.markdown-panel__outline-toggle');
+    for (const open of [false, true]) {
+      if (open) await outline.click();
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('#markdown-annotations .markdown-panel');
+        const marker = panel.querySelector('[data-markdown-annotation]').getBoundingClientRect();
+        const outline = panel.querySelector('.markdown-panel__outline-toggle').getBoundingClientRect();
+        const pane = panel.querySelector('.markdown-panel__document').getBoundingClientRect();
+        return marker.right <= pane.right && marker.left >= pane.left && marker.top >= outline.bottom;
+      }, null, { timeout: 3000 });
+    }
     await page.evaluate(async () => {
       await window.markdownFixture.edge();
       const section = document.querySelector('#markdown-annotations');

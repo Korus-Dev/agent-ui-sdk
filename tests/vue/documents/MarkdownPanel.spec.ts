@@ -306,6 +306,8 @@ describe('MarkdownPanel annotations', () => {
     await wrapper.get('[data-markdown-annotate]').trigger('click');
     const popup = document.body.querySelector<HTMLFormElement>('.annotation-popup')!;
     const input = popup.querySelector('input')!;
+    expect(input.placeholder).toBe('What should change?');
+    expect(popup.querySelector('button[type="submit"]')?.getAttribute('aria-label')).toBe('Add annotation');
     input.value = '  Clarify this  ';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     popup.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -392,7 +394,9 @@ describe('MarkdownPanel annotations', () => {
   it('shows a saved passage comment and emits a controlled edit for its opaque ID', async () => {
     const wrapper = await annotated({ annotatable: false, annotations: [saved] });
     const marker = wrapper.get('[data-markdown-annotation="note-2"]');
-    expect(marker.attributes('aria-label')).toBe('Original');
+    expect(marker.attributes('aria-label')).toBe('Edit annotation 1');
+    expect(marker.attributes('title')).toBe('Original');
+    expect(marker.text()).toBe('1');
     await marker.trigger('click');
     const popup = wrapper.getComponent(AnnotationPopup);
     expect(popup.props('initialValue')).toBe('Original');
@@ -401,6 +405,46 @@ describe('MarkdownPanel annotations', () => {
     expect(wrapper.emitted('updateAnnotation')).toEqual([[{ ...saved, comment: 'Revised' }]]);
     expect(saved.comment).toBe('Original');
     expect(wrapper.emitted('annotate')).toBeUndefined();
+  });
+
+  it('keeps review numbers separate from the stable edit target across removal and renumbering', async () => {
+    const onEditAnnotation = vi.fn();
+    const other = { ...saved, id: 'other' };
+    const wrapper = await annotated({ annotations: [other, saved], onEditAnnotation });
+    const marker = () => wrapper.get('[data-markdown-annotation="note-2"]');
+    expect(marker().text()).toBe('2');
+    await wrapper.setProps({ annotations: [saved] });
+    expect(marker().text()).toBe('1');
+    await wrapper.setProps({ annotations: [{ ...saved, number: 7 }] });
+    expect(marker().text()).toBe('7');
+    await marker().trigger('click');
+    expect(onEditAnnotation).toHaveBeenCalledWith(saved.id);
+    expect(document.querySelector('.annotation-popup')).toBeNull();
+  });
+
+  it('keeps saved highlights independent across panels and releases reveal emphasis after two seconds', async () => {
+    vi.useFakeTimers();
+    const highlights = new Map<string, Set<Range>>();
+    vi.stubGlobal('CSS', { highlights });
+    vi.stubGlobal('Highlight', Set);
+    try {
+      const first = await annotated({ annotations: [saved] });
+      const second = await annotated({ annotations: [saved] });
+      const ranges = () => [...(highlights.get('markdown-annotations') ?? [])];
+      expect(ranges().map(range => range.toString())).toEqual(['repeat', 'repeat']);
+      await reveal(first, saved.id);
+      expect(highlights.get('markdown-annotation-focus')?.size).toBe(1);
+      vi.advanceTimersByTime(2000);
+      expect(highlights.has('markdown-annotation-focus')).toBe(false);
+      await first.setProps({ annotations: [] });
+      expect(ranges()).toHaveLength(1);
+      expect(second.get('strong').element.contains(ranges()[0]!.startContainer)).toBe(true);
+      await second.setProps({ annotationDocument: { ...annotationDocument, revision: 'r2' } });
+      expect(highlights.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it('cancels a saved comment edit without changing host data', async () => {

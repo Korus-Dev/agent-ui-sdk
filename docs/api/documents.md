@@ -123,7 +123,7 @@ type MarkdownPassageAnchor = {
   suffix: string;
 };
 type MarkdownAnnotationInput = { anchor: MarkdownPassageAnchor; text: string; comment: string };
-type MarkdownAnnotation = MarkdownAnnotationInput & { id: string };
+type MarkdownAnnotation = MarkdownAnnotationInput & { id: string; number?: number };
 type MarkdownAnnotationRevealResult = {
   annotationId: string;
   status: 'resolved' | 'missing' | 'ambiguous' | 'changed';
@@ -132,7 +132,9 @@ type MarkdownAnnotationRevealResult = {
 
 `MarkdownPanel` accepts `annotationDocument?: MarkdownDocumentIdentity`, `annotatable?: boolean` (default false) and `annotations?: readonly MarkdownAnnotation[]` (default empty). Identity is required for all annotation features; `annotatable` enables new captures. Saved records remain editable with creation disabled. Events: `annotate(input: MarkdownAnnotationInput)` and `updateAnnotation(annotation: MarkdownAnnotation)`. The app assigns IDs, persists records and supplies updates; the panel does not mutate supplied data.
 
-Exposes `revealAnnotation(annotationId: string, options?: { edit?: boolean }): Promise<MarkdownAnnotationRevealResult>`. Wait for host document mounting and props assignment, then await this method. It waits for queued Vue updates, validates the saved occurrence, scrolls the local pane and highlights/focuses its marker. With `edit: true`, it opens the shared comment popup and focuses its prefilled input instead. Default `edit` is false.
+Saved passages stay highlighted in browsers supporting CSS Custom Highlights. Markers show `number` or the one-based index in `annotations`. Hover a marker or its passage to read the comment. Clicking either opens the built-in editor. Supply `onEditAnnotation?: (id: string) => void` (`@edit-annotation` in templates) to handle those clicks in your own editor instead. Links keep their usual behavior. When passages overlap, the first matching record handles text clicks and each marker targets its own record.
+
+The panel exposes `revealAnnotation(annotationId: string, options?: { edit?: boolean }): Promise<MarkdownAnnotationRevealResult>`. Wait for host document mounting and props assignment, then await this method. It waits for queued Vue updates, validates the saved occurrence, scrolls the local pane, focuses the marker and emphasizes the passage for two seconds. Explicit `edit: true` opens the shared popup with its prefilled input focused, even with a host click handler. Default `edit` is false.
 
 - `resolved`: exactly one valid record at its captured position in the same document/revision.
 - `missing`: unknown ID, different document ID or unavailable/empty/loading/error document.

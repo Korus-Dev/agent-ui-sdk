@@ -7,10 +7,10 @@
       'markdown-panel--outline-open': outlineOpen && headings.length > 0,
     }"
     :aria-busy="state === 'loading'"
-    @scroll="refreshAnnotations"
   >
     <button
       v-if="headings.length"
+      ref="outlineToggle"
       class="markdown-panel__outline-toggle agent-ui-interactive"
       type="button"
       :aria-label="$t('surface.markdownPanel.outline')"
@@ -46,7 +46,7 @@
         </li>
       </ol>
     </nav>
-    <div ref="documentRoot" class="markdown-panel__document" @scroll="updateActiveHeading(); refreshAnnotations()">
+    <div ref="documentRoot" class="markdown-panel__document" @scroll="updateActiveHeading">
       <div
         v-if="state === 'loading'"
         class="markdown-panel__empty agent-ui-text-shimmer"
@@ -60,8 +60,13 @@
       <div
         v-else-if="content.trim()"
         class="markdown-panel__content agent-ui-markdown"
-        @click="openLink"
-        @auxclick="openLink"
+        :title="hoveredComment"
+        :class="{ 'markdown-panel__content--annotated': hoveredComment !== undefined }"
+        @mousemove="hoveredComment = passageAt($event)?.annotation.comment"
+        @mouseleave="hoveredComment = undefined"
+        @mousedown="cancelPassageClick"
+        @click="activateContent"
+        @auxclick="activateContent"
         v-html="renderedMarkdown"
       />
       <div
@@ -73,14 +78,19 @@
       v-for="marker in annotationMarkers"
       :key="marker.annotation.id"
       :data-markdown-annotation="marker.annotation.id"
-      :aria-label="marker.annotation.comment"
+      type="button"
+      data-variant="primary"
+      data-appearance="solid"
+      :aria-label="$t('surface.markdownPanel.editAnnotation', { number: marker.number })"
       :title="marker.annotation.comment"
       class="markdown-panel__annotation agent-ui-interactive"
       :style="marker.style"
-      @click="editAnnotation(marker.annotation, marker.range)"
-    >{{ marker.annotation.comment }}</button>
+      @pointerdown.prevent
+      @click="activateAnnotation(marker)"
+    >{{ marker.number }}</button>
     <button
       v-if="annotationSelection && !annotationDraft"
+      type="button"
       data-markdown-annotate
       class="markdown-panel__annotate agent-ui-interactive"
       :style="annotationActionStyle"
@@ -93,7 +103,8 @@
       :anchor="annotationDraft.rect"
       :description="annotationDraft.input.text"
       :label="$t('surface.markdownPanel.annotationComment')"
-      :submit-label="$t('surface.markdownPanel.saveAnnotation')"
+      :placeholder="$t('surface.markdownPanel.commentPlaceholder')"
+      :submit-label="$t(annotationDraft.id === undefined ? 'surface.markdownPanel.saveAnnotation' : 'surface.markdownPanel.saveChanges')"
       :initial-value="annotationDraft.input.comment"
       strategy="fixed"
       @submit="submitAnnotation"
@@ -123,6 +134,8 @@ const props = withDefaults(defineProps<{
   annotationDocument?: MarkdownDocumentIdentity;
   annotatable?: boolean;
   annotations?: readonly MarkdownAnnotation[];
+  /** Route saved passage and marker clicks to the host's review editor. */
+  onEditAnnotation?: (id: string) => void;
   state?: 'idle' | 'loading' | 'error';
 }>(), {
   error: null,
@@ -140,6 +153,7 @@ const documentRoot = ref<HTMLElement | null>(null);
 const headings = shallowRef<MarkdownHeading[]>([]);
 const activeHeading = ref<string | null>(null);
 const outlineOpen = ref(false);
+const outlineToggle = ref<HTMLElement>();
 const renderedMarkdown = computed(() => {
   if (props.state !== 'idle' || !props.content.trim()) return '';
   const document = new DOMParser().parseFromString(renderMarkdown(props.content), 'text/html');
@@ -175,14 +189,21 @@ const renderedMarkdown = computed(() => {
 type AnnotationSelection = { input: MarkdownAnnotationInput; range: Range; rect: AnnotationPopupAnchor; id?: string };
 const annotationSelection = shallowRef<AnnotationSelection | null>(null);
 const annotationDraft = shallowRef<AnnotationSelection | null>(null);
-const annotationHighlight = useAnnotationHighlight();
+const savedHighlight = useAnnotationHighlight('markdown-annotations');
+const annotationHighlight = useAnnotationHighlight('markdown-annotation-focus', 1);
+let focusTimer: ReturnType<typeof setTimeout> | undefined;
+let passageClick: ReturnType<typeof setTimeout> | undefined;
+const hoveredComment = ref<string>();
 let annotationGeneration = 0;
 const annotationActionStyle = computed(() => {
   const rect = annotationSelection.value?.rect;
+  if (!rect) return {};
+  const left = Math.max(12, Math.min(rect.x + rect.width - 96, window.innerWidth - 108));
+  const top = Math.max(12, Math.min(rect.y + rect.height + 8, window.innerHeight - 44));
   return {
     position: 'fixed' as const,
-    left: `${Math.max(12, Math.min(rect?.x ?? 12, window.innerWidth - 108))}px`,
-    top: `${Math.max(12, Math.min((rect?.y ?? 12) + (rect?.height ?? 0) + 8, window.innerHeight - 44))}px`,
+    left: `${left}px`,
+    top: `${clearOutline(left, top, 96, 32)}px`,
   };
 });
 function selectAnnotation(): void {
@@ -195,11 +216,15 @@ function selectAnnotation(): void {
   annotationSelection.value = { input: { anchor, text: anchor.exact, comment: '' }, range, rect: rangeRect(range) };
 }
 function startAnnotation(): void {
+  clearTimeout(focusTimer);
   annotationDraft.value = annotationSelection.value;
   annotationHighlight.hold(annotationDraft.value?.range ?? null);
 }
 function dismissAnnotation(): void {
   annotationGeneration++;
+  clearTimeout(focusTimer);
+  cancelPassageClick();
+  hoveredComment.value = undefined;
   annotationSelection.value = null;
   annotationDraft.value = null;
   annotationHighlight.release();
@@ -224,35 +249,74 @@ function saveAnnotation(comment: string): void {
   dismissAnnotation();
   window.getSelection()?.removeAllRanges();
 }
-const annotationMarkers = shallowRef<{ annotation: MarkdownAnnotation; range: Range; style: Record<string, string> }[]>([]);
+type Marker = { annotation: MarkdownAnnotation; number: number; range: Range; style?: Record<string, string> };
+const annotationMarkers = shallowRef<Marker[]>([]);
 function rangeRect(range: Range): AnnotationPopupAnchor {
   const rect = typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : { x: 12, y: 12, width: 0, height: 0 };
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 }
+function markerRect(range: Range): AnnotationPopupAnchor {
+  const rects = range.getClientRects?.();
+  return rects?.length ? rects[rects.length - 1]! : rangeRect(range);
+}
 function refreshAnnotations(): void {
-  if (annotationSelection.value) annotationSelection.value = { ...annotationSelection.value, rect: rangeRect(annotationSelection.value.range) };
   const root = documentRoot.value?.querySelector<HTMLElement>('.markdown-panel__content');
   const identity = props.annotationDocument;
-  const viewport = props.outlineEnabled ? documentRoot.value : panelRoot.value;
-  const bounds = viewport?.getBoundingClientRect();
-  const occupied: { x: number; y: number }[] = [];
-  annotationMarkers.value = !root || !identity || props.state !== 'idle' ? [] : (props.annotations ?? []).flatMap(annotation => {
-    if ((props.annotations ?? []).filter(candidate => candidate.id === annotation.id).length !== 1 || annotation.text !== annotation.anchor.exact) return [];
+  const records = props.annotations ?? [];
+  annotationMarkers.value = !root || !identity || props.state !== 'idle' ? [] : records.flatMap((annotation, index) => {
+    if (records.filter(candidate => candidate.id === annotation.id).length !== 1 || annotation.text !== annotation.anchor.exact) return [];
     const range = resolveMarkdownPassage(root, annotation.anchor, identity);
-    if (!range) return [];
-    const rect = rangeRect(range);
-    const left = Math.max(12, Math.min(rect.x + rect.width, window.innerWidth - 172));
-    let top = Math.max(12, Math.min(rect.y, window.innerHeight - 34));
-    const step = top >= 12 + (props.annotations?.length ?? 0) * 24 ? -24 : 24;
-    while (occupied.some(position => Math.abs(position.x - left) < 160 && Math.abs(position.y - top) < 24)) top += step;
-    occupied.push({ x: left, y: top });
-    const visible = !bounds?.height || (rect.y + rect.height > bounds.top && rect.y < bounds.bottom);
-    return [{ annotation, range, style: { position: 'fixed', left: `${left}px`, top: `${top}px`, visibility: visible ? 'visible' : 'hidden' } }];
+    return range ? [{ annotation, range, number: annotation.number ?? index + 1 }] : [];
   });
+  savedHighlight.hold(annotationMarkers.value.map(marker => marker.range));
+  positionAnnotations();
+}
+
+function clearOutline(left: number, top: number, width: number, height: number): number {
+  const toggle = outlineToggle.value?.getBoundingClientRect();
+  return toggle && left + width > toggle.left && left < toggle.right && top + height > toggle.top && top < toggle.bottom
+    ? toggle.bottom + 2 : top;
+}
+
+// Scrolling and outline reflow only change geometry. Keep the validated ranges intact.
+function positionAnnotations(): void {
+  if (annotationSelection.value) annotationSelection.value = { ...annotationSelection.value, rect: rangeRect(annotationSelection.value.range) };
+  if (!annotationMarkers.value.length) return;
+  const bounds = (props.outlineEnabled ? documentRoot.value : panelRoot.value)?.getBoundingClientRect();
+  if (!bounds) return;
+  const occupied: { left: number; top: number; width: number }[] = [];
+  annotationMarkers.value = annotationMarkers.value.map(marker => {
+    const rect = markerRect(marker.range);
+    const width = 16 + (String(marker.number).length - 1) * 7;
+    const left = Math.max(bounds.left, Math.min(rect.x + rect.width + 2, bounds.right - width, window.innerWidth - width));
+    const bottom = Math.min(bounds.bottom, window.innerHeight);
+    let top = clearOutline(left, Math.max(bounds.top, Math.min(rect.y - 7, bottom - 16)), width, 16);
+    const visible = !bounds.height || (rect.y + rect.height > bounds.top && rect.y < bounds.bottom && rect.x < bounds.right && rect.x + rect.width > bounds.left);
+    if (visible) {
+      const step = top - bounds.top > 36 + annotationMarkers.value.length * 18 ? -18 : 18;
+      while (occupied.some(box => box.left < left + width && box.left + box.width > left && Math.abs(box.top - top) < 18)) top += step;
+      occupied.push({ left, top, width });
+    }
+    return { ...marker, style: { left: `${left}px`, top: `${top}px`, visibility: visible ? 'visible' : 'hidden' } };
+  });
+}
+
+function passageAt(event: MouseEvent): Marker | undefined {
+  if (event.target instanceof Element && event.target.closest('a[href]')) return;
+  return annotationMarkers.value.find(({ range }) => Array.from(range.getClientRects?.() ?? []).some(rect =>
+    event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom));
+}
+function cancelPassageClick(): void {
+  clearTimeout(passageClick);
+}
+function activateAnnotation(marker: Marker): void {
+  dismissAnnotation();
+  if (props.onEditAnnotation) props.onEditAnnotation(marker.annotation.id);
+  else editAnnotation(marker.annotation, marker.range);
 }
 function editAnnotation(annotation: MarkdownAnnotation, range: Range): void {
   annotationSelection.value = null;
-  annotationDraft.value = { id: annotation.id, input: { anchor: annotation.anchor, text: annotation.text, comment: annotation.comment }, range, rect: rangeRect(range) };
+  annotationDraft.value = { id: annotation.id, input: annotation, range, rect: rangeRect(range) };
   annotationHighlight.hold(range);
 }
 watch(() => props.annotations, dismissAnnotation, { flush: 'sync', deep: true });
@@ -271,16 +335,16 @@ onBeforeUnmount(() => {
   document.removeEventListener('keyup', selectAnnotation);
 });
 watch(() => Boolean(props.annotationDocument), enabled => {
-  window.removeEventListener('scroll', refreshAnnotations, true);
-  window.removeEventListener('resize', refreshAnnotations);
+  window.removeEventListener('scroll', positionAnnotations, true);
+  window.removeEventListener('resize', positionAnnotations);
   if (enabled) {
-    window.addEventListener('scroll', refreshAnnotations, true);
-    window.addEventListener('resize', refreshAnnotations);
+    window.addEventListener('scroll', positionAnnotations, true);
+    window.addEventListener('resize', positionAnnotations);
   }
 }, { immediate: true });
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', refreshAnnotations, true);
-  window.removeEventListener('resize', refreshAnnotations);
+  window.removeEventListener('scroll', positionAnnotations, true);
+  window.removeEventListener('resize', positionAnnotations);
 });
 async function revealAnnotation(annotationId: string, options: { edit?: boolean } = {}): Promise<MarkdownAnnotationRevealResult> {
   dismissAnnotation();
@@ -299,12 +363,15 @@ async function revealAnnotation(annotationId: string, options: { edit?: boolean 
   if (!marker) return { annotationId, status: 'changed' };
   const viewport = props.outlineEnabled ? documentRoot.value : panelRoot.value;
   if (!viewport) return { annotationId, status: 'missing' };
-  const rect = rangeRect(marker.range);
-  const top = viewport.scrollTop + rect.y - viewport.getBoundingClientRect().top - 24;
+  const rect = markerRect(marker.range);
+  const top = viewport.scrollTop + rect.y - viewport.getBoundingClientRect().top - viewport.clientHeight / 2;
   if (typeof viewport.scrollTo === 'function') viewport.scrollTo({ top, behavior: 'auto' });
   else viewport.scrollTop = top;
-  refreshAnnotations();
-  annotationHighlight.hold(marker.range);
+  positionAnnotations();
+  if (!options.edit) {
+    annotationHighlight.hold(marker.range);
+    focusTimer = setTimeout(annotationHighlight.release, 2000);
+  }
   await nextTick();
   const button = [...(panelRoot.value?.querySelectorAll<HTMLButtonElement>('[data-markdown-annotation]') ?? [])].find(button => button.dataset.markdownAnnotation === annotationId);
   if (stale()) return invalidated();
@@ -320,10 +387,17 @@ async function revealAnnotation(annotationId: string, options: { edit?: boolean 
 defineExpose({ revealAnnotation });
 let resizeObserver: ResizeObserver | undefined;
 
-function openLink(event: MouseEvent): void {
+function activateContent(event: MouseEvent): void {
   const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
   const href = anchor?.getAttribute('href');
-  if (!href || href.startsWith('#')) return;
+  if (!href) {
+    // Give a second press time to start a native word selection.
+    if (event.type !== 'click' || event.detail > 1 || !window.getSelection()?.isCollapsed) return;
+    const marker = passageAt(event);
+    if (marker) passageClick = setTimeout(() => activateAnnotation(marker), 250);
+    return;
+  }
+  if (href.startsWith('#')) return;
   event.preventDefault();
   if (event.type === 'auxclick' && event.button !== 1) return;
   if (/^https?:\/\//iu.test(href)) {
@@ -364,20 +438,17 @@ function refreshOutline(): void {
   const contentRoot = documentRoot.value?.querySelector<HTMLElement>('.markdown-panel__content');
   headings.value = props.outlineEnabled && contentRoot ? collectMarkdownHeadings(contentRoot, documentId) : [];
   activeHeading.value = null;
-  if (!headings.value.length) {
-    outlineOpen.value = false;
-    return;
-  }
+  if (!headings.value.length) outlineOpen.value = false;
   updateActiveHeading();
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(updateActiveHeading);
+  if (contentRoot && (headings.value.length || props.annotationDocument) && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => { updateActiveHeading(); positionAnnotations(); });
     resizeObserver.observe(documentRoot.value!);
     resizeObserver.observe(contentRoot!);
   }
 }
 
 onMounted(refreshOutline);
-watch(() => [props.content, props.state, props.outlineEnabled], refreshOutline, { flush: 'post' });
+watch(() => [props.content, props.state, props.outlineEnabled, !!props.annotationDocument], refreshOutline, { flush: 'post' });
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
   headings.value = [];
@@ -518,31 +589,36 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
-.markdown-panel__annotation,
-.markdown-panel__annotate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid var(--color-border);
-  --agent-ui-state-rest: var(--color-surface-lowest);
-  --agent-ui-state-rest-foreground: var(--color-text);
+.markdown-panel__content--annotated {
+  cursor: pointer;
 }
 
 .markdown-panel__annotation {
   position: fixed;
-  z-index: 2;
-  max-width: 160px;
-  height: 22px;
-  border-radius: var(--radius-sm);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-full);
+  font: 600 var(--font-size-10) / 1 var(--font-family-ui, var(--font-family-base));
 }
 
 .markdown-panel__annotate {
   box-sizing: border-box;
-  width: 96px;
   max-width: calc(100vw - 24px);
-  height: 32px;
   z-index: 2999;
   padding: 6px 10px;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  --agent-ui-state-rest: var(--color-surface-lowest);
+  --agent-ui-state-hover: color-mix(in srgb, var(--color-text) 8%, var(--agent-ui-state-rest));
+  --agent-ui-state-pressed: color-mix(in srgb, var(--color-text) 16%, var(--agent-ui-state-rest));
+  --agent-ui-state-rest-foreground: var(--color-text);
+  font: 500 var(--font-size-13) / 1.2 var(--font-family-ui, var(--font-family-base));
 }
 </style>

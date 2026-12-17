@@ -410,3 +410,12 @@
   background-color: var(--color-primary-container);
   color: var(--color-on-primary-container);
 }
+
+::highlight(markdown-annotations) {
+  background-color: var(--color-annotation-background, color-mix(in srgb, var(--color-primary) 16%, transparent));
+}
+
+::highlight(markdown-annotation-focus) {
+  background-color: var(--color-annotation-focus, var(--color-primary-container));
+  color: var(--color-on-annotation-focus, var(--color-on-primary-container));
+}

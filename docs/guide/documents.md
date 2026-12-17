@@ -40,15 +40,17 @@ Supply an opaque document identity and a content revision to enable Markdown ann
 
 `annotate` emits `MarkdownAnnotationInput`: captured rendered `text`, `comment` and a serializable `anchor`. Assign an opaque unique `id`, retain the capture in your composer state and supply it back as a `MarkdownAnnotation`. `updateAnnotation` emits a replacement record for the same ID; your app owns applying and persisting the edit. The existing shared popup provides dictation when the renderer has transcription capability.
 
-For a composer Edit action, reopen the captured document in your application, supply its saved records, wait for mounting, then call:
+For a review list spanning multiple documents, assign each record its current one-based `number` before filtering by document ID. Recompute the numbers after removal and keep the IDs stable. Bind `@edit-annotation="openReview"` to open your own editor by ID when someone clicks a marker or a highlighted passage.
+
+To reveal an item from the composer, reopen its document, supply the records for that document and wait for the panel to mount.
 
 ```ts
 await nextTick();
-const result = await markdownPanel.value.revealAnnotation(saved.id, { edit: true });
+const result = await markdownPanel.value.revealAnnotation(saved.id);
 if (result.status !== 'resolved') showCapturedFeedback(saved);
 ```
 
-This scrolls to the exact saved occurrence and focuses the existing comment editor with its saved comment. Omit `edit: true` to reveal/highlight and focus the marker only. Saved annotations work without enabling new captures.
+The marker receives focus and the passage stands out for two seconds. Pass `{ edit: true }` as the second argument to edit the comment in the panel’s popup. Saved annotations work without enabling new captures.
 
 Use a stable document ID and a revision that changes whenever the source changes. The panel never searches for another matching quote after a mismatch: repeated passages cannot silently retarget. An unavailable, ambiguous or changed source should leave your composer capture available for feedback. The SDK owns no file reopening, persistence or dispatch. See the [exact anchor contract and capture limitations](/api/documents#markdown-annotation-contract).
 

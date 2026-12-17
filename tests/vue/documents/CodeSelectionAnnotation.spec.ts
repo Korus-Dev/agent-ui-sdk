@@ -52,7 +52,7 @@ describe('CodeSelectionAnnotation highlight', () => {
   const install = () => {
     const highlights = new Map<string, unknown>();
     globals.CSS = { highlights };
-    globals.Highlight = class { constructor(public range: Range) {} };
+    globals.Highlight = Set;
     return highlights;
   };
   afterEach(() => { globals.CSS = original.css; globals.Highlight = original.highlight; window.getSelection()?.removeAllRanges(); document.body.innerHTML = ''; });
