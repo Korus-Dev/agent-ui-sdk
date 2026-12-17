@@ -352,6 +352,7 @@ import { CircleXIcon, MessageQuestionIcon, X as XIcon } from '../shared/icons/ap
 import ChatQuestionRequest from '../chat/ChatQuestionRequest.vue';
 import ChatConfirmationRequest from '../chat/ChatConfirmationRequest.vue';
 import ChatComposerShelf from '../chat/ChatComposerShelf.vue';
+import { pendingApprovalItemsKey } from '../chat/tool-presentation';
 import { questionResponsesKey } from '../chat/message-work-state';
 import Composer from './Composer.vue';
 import type { HarnessChoice } from './HarnessModelSelector.vue';
@@ -790,6 +791,7 @@ function transformTranscriptMessage(message: ChatMessage | ConversationMessageIn
 }
 const effectiveApprovals = computed(() => effectiveRequests.value
   .flatMap(request => request.kind === 'approval' ? [request.approval as ProviderApprovalRequest] : []));
+provide(pendingApprovalItemsKey, computed(() => new Set(effectiveApprovals.value.map(approval => approval.itemId))));
 const activeApproval = computed(() => effectiveApprovals.value[0]);
 const effectiveBusy = computed(() => controlledValue(
   (state) => state.identity.busy ?? false,

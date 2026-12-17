@@ -2,6 +2,7 @@ import {
   inject,
   provide,
   type Component,
+  type ComputedRef,
   type InjectionKey,
 } from 'vue';
 import type { MessageToolCall, ToolStatusDescriptor } from './types';
@@ -18,13 +19,19 @@ export type ToolPresentation = {
   icon?: Component | null;
   /** Replaces the SDK title while leaving the rest of the tool row intact. */
   title?: string;
+  /** Combine neighboring calls in the default tool list. */
+  group?: { key: string; runningTitle: string; completedTitle: (count: number) => string };
 };
 
 export type ToolPresentationResolver = (
   context: ToolPresentationContext,
 ) => ToolPresentation | undefined;
 
-const defaultToolPresentationResolver: ToolPresentationResolver = () => undefined;
+export const groupTitle = Symbol('group-title');
+export const streamingToolIdKey: InjectionKey<ComputedRef<string | undefined>> = Symbol('streaming-tool-id');
+export const pendingApprovalItemsKey: InjectionKey<ComputedRef<ReadonlySet<string>>> = Symbol('pending-approval-items');
+
+export const defaultToolPresentationResolver: ToolPresentationResolver = () => undefined;
 const toolPresentationKey: InjectionKey<ToolPresentationResolver> = Symbol(
   'agent-ui-sdk-tool-presentation',
 );

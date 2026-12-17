@@ -172,6 +172,8 @@ Pass a `summary` string and an ordered `actions` array of `{ id: string, label: 
 
 `provideChatTranslate` / `useChatTranslate` / `defaultChatTranslate`, `provideToolCallDetails` / `useToolCallDetails`, `provideToolPresentation` / `useToolPresentation`, `provideHostCapabilities` / `useHostCapabilities`, `getGlobalHostCapabilities` (`getNativeRendererApi` is a deprecated alias), `pickAttachments`, `ingestAttachments` and `customBlocksKey`. See [Vue providers](/guide/vue-providers).
 
+`ToolPresentation.group?: { key: string; runningTitle: string; completedTitle: (count: number) => string }` combines neighboring calls with the same key. The count includes successful calls only. See [Tool presentation](/guide/vue-providers#tool-presentation).
+
 ## Types
 
 Controller: `ConversationPaneState`, `ConversationPaneActions`, `ConversationPaneController`, `ConversationPaneControllerOptions`, `ConversationPaneControllerSource`, `ConversationPaneValueSource`, the `ConversationPane*State` groups, `ConversationPanePolicy`, `ConversationSubmissionResult`, `ConversationRenderStrategy`.

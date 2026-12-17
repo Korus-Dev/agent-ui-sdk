@@ -177,6 +177,7 @@
 <script setup lang="ts">
 import { computed, inject, provide, ref, shallowReactive, shallowRef } from 'vue'
 import { touchedMessageActionsKey } from '../chat/message-action-state'
+import { streamingToolIdKey } from '../chat/tool-presentation'
 import { questionResponsesKey } from '../chat/message-work-state'
 import { useChatTranslate } from '../chat/chat-i18n'
 import type { ClientRequestResponse, ConversationLink, ConversationPresentation } from '../chat/contracts'
@@ -317,6 +318,12 @@ const visibleBlocks = computed(() => allBlocks.value.filter((block) => (
   (block.type !== 'question' || !props.hiddenClientRequestIds?.has(block.request.id))
   && (effectivePresentation.value.messages.toolBlocks || (block.type !== 'tool' && block.type !== 'tool-group'))
 )))
+provide(streamingToolIdKey, computed(() => {
+  const turn = messageTurnState.value
+  if (!chatMessage.value.streaming || (turn && (!turn.active.value || turn.latestStreamingAssistantIndex.value !== props.index))) return
+  const last = visibleBlocks.value.at(-1)
+  return last?.type === 'tool-group' ? last.toolCalls.at(-1)?.id : undefined
+}))
 const groupWork = computed(() => {
   const state = workTurnState.value
   if (!state) return undefined
