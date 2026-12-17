@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.33.0
 
-- Select Markdown passages to add comments. Saved passages stay highlighted with numbered markers. Open a comment from its marker or text, and share numbering and editing with a composer review list.
+- Built on Multi Agent SDK 0.31.0.
+- Select a Markdown passage to type or dictate a comment. Numbered markers and highlights make saved passages easy to find and edit.
+- Share numbering and editing with a composer review list. Reveal the original passage after reopening a document, with revision checks to prevent comments from moving to a different occurrence.
 
 ## 0.32.0
 
