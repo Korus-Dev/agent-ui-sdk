@@ -405,3 +405,8 @@
     background-position: -150% 0;
   }
 }
+
+::highlight(code-annotation-focus) {
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}

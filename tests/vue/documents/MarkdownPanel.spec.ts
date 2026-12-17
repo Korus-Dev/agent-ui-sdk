@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils';
+import { DOMWrapper, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MarkdownAnnotationRevealResult } from '../../../src/vue/documents/markdown-annotations';
+import AnnotationPopup from '../../../src/vue/documents/AnnotationPopup.vue';
 import MarkdownPanel from '../../../src/vue/documents/MarkdownPanel.vue';
 
 afterEach(() => vi.restoreAllMocks());
@@ -273,4 +275,228 @@ describe('MarkdownPanel', () => {
 
     expect(emptyWrapper.text()).toContain('No markdown content.');
   });
+});
+
+describe('MarkdownPanel annotations', () => {
+  const annotationDocument = { id: 'doc-A', revision: 'r1' };
+  const content = 'First repeat.\n\nSecond **repeat**.';
+  const mounted: ReturnType<typeof mount>[] = [];
+  afterEach(() => {
+    mounted.splice(0).forEach(wrapper => wrapper.unmount());
+    window.getSelection()?.removeAllRanges();
+    document.body.innerHTML = '';
+  });
+  async function annotated(props: Record<string, unknown> = {}) {
+    const wrapper = mount(MarkdownPanel, { attachTo: document.body, props: { content, annotationDocument, annotatable: true, ...props } });
+    mounted.push(wrapper);
+    await nextTick();
+    return wrapper;
+  }
+  async function selectRepeat(wrapper: Awaited<ReturnType<typeof annotated>>) {
+    const range = document.createRange();
+    range.selectNodeContents(wrapper.get('strong').element);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    await wrapper.get('.markdown-panel__content').trigger('mouseup');
+  }
+  it('captures the selected formatted occurrence as document-relative text and context', async () => {
+    const wrapper = await annotated();
+    await selectRepeat(wrapper);
+    await wrapper.get('[data-markdown-annotate]').trigger('click');
+    const popup = document.body.querySelector<HTMLFormElement>('.annotation-popup')!;
+    const input = popup.querySelector('input')!;
+    input.value = '  Clarify this  ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    popup.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await nextTick();
+    expect(JSON.parse(JSON.stringify(wrapper.emitted('annotate')))).toEqual([[{
+      anchor: { version: 1, document: annotationDocument, start: 20, end: 26, exact: 'repeat', prefix: 'First repeat.Second ', suffix: '.' },
+      text: 'repeat', comment: 'Clarify this',
+    }]]);
+  });
+  it.each(['collapsed', 'outside', 'cross-panel', 'whitespace', 'generated math'])('removes an obsolete offer when selection becomes %s', async kind => {
+    const wrapper = await annotated();
+    await selectRepeat(wrapper);
+    expect(wrapper.find('[data-markdown-annotate]').exists()).toBe(true);
+    const range = document.createRange();
+    const outside = document.createElement('p');
+    outside.textContent = 'other'; document.body.append(outside);
+    if (kind === 'collapsed') range.setStart(wrapper.get('strong').element.firstChild!, 0);
+    if (kind === 'outside') range.selectNodeContents(outside);
+    if (kind === 'cross-panel') { range.setStart(wrapper.get('strong').element.firstChild!, 0); range.setEnd(outside.firstChild!, 3); }
+    if (kind === 'whitespace') { const text = wrapper.get('p').element.firstChild!; range.setStart(text, 5); range.setEnd(text, 6); }
+    if (kind === 'generated math') { const math = document.createElement('span'); math.className = 'katex'; math.textContent = 'formula'; wrapper.get('p').element.append(math); range.selectNodeContents(math); }
+    window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+    await wrapper.get('.markdown-panel__content').trigger('mouseup');
+    expect(wrapper.find('[data-markdown-annotate]').exists()).toBe(false);
+    expect(wrapper.emitted('annotate')).toBeUndefined();
+  });
+  it.each([{ annotatable: false }, { annotationDocument: undefined }, { state: 'loading' }, { state: 'error' }])('keeps capture disabled with %j', async props => {
+    const wrapper = await annotated(props);
+    if (wrapper.find('strong').exists()) await selectRepeat(wrapper);
+    expect(wrapper.find('[data-markdown-annotate]').exists()).toBe(false);
+    expect(wrapper.emitted('annotate')).toBeUndefined();
+  });
+
+  it.each([
+    ['source', { content: 'First repeat.\n\nSecond **repeat**. Changed' }],
+    ['document identity', { annotationDocument: { id: 'doc-B', revision: 'r1' } }],
+    ['revision', { annotationDocument: { id: 'doc-A', revision: 'r2' } }],
+    ['loading', { state: 'loading' }], ['error', { state: 'error' }], ['disabled creation', { annotatable: false }],
+  ])('invalidates a pending comment on %s change', async (_name, props) => {
+    const wrapper = await annotated();
+    await selectRepeat(wrapper);
+    await wrapper.get('[data-markdown-annotate]').trigger('click');
+    const popup = wrapper.getComponent(AnnotationPopup);
+    await wrapper.setProps(props as never);
+    expect(document.body.querySelector('.annotation-popup')).toBeNull();
+    popup.vm.$emit('submit', 'late comment');
+    await nextTick();
+    expect(wrapper.emitted('annotate')).toBeUndefined();
+  });
+
+  const saved = { id: 'note-2', anchor: { version: 1 as const, document: annotationDocument, start: 20, end: 26, exact: 'repeat', prefix: 'First repeat.Second ', suffix: '.' }, text: 'repeat', comment: 'Original' };
+  const commentInput = () => new DOMWrapper(document.querySelector<HTMLInputElement>('.annotation-popup input')!);
+  it('keeps an unsaved draft when the host recreates the same document identity', async () => {
+    const wrapper = await annotated();
+    await selectRepeat(wrapper);
+    await wrapper.get('[data-markdown-annotate]').trigger('click');
+    await commentInput().setValue('Unfinished');
+
+    await wrapper.setProps({ annotationDocument: { ...annotationDocument } });
+    expect(document.querySelector<HTMLInputElement>('.annotation-popup input')?.value).toBe('Unfinished');
+    await wrapper.setProps({ annotationDocument: { ...annotationDocument, revision: 'r2' } });
+    expect(document.querySelector('.annotation-popup')).toBeNull();
+  });
+
+  it('isolates drafts when activating a different marker without a pointerdown', async () => {
+    const other = { ...saved, id: 'other', comment: 'Second comment' };
+    const wrapper = await annotated({ annotations: [saved, other] });
+    await wrapper.get('[data-markdown-annotation="note-2"]').trigger('click');
+    await commentInput().setValue('Unsaved first edit');
+
+    // Keyboard activation focuses the marker and clicks it without an outside pointerdown.
+    const marker = wrapper.get<HTMLButtonElement>('[data-markdown-annotation="other"]');
+    marker.element.focus();
+    await marker.trigger('click');
+    await nextTick();
+    const input = commentInput();
+    expect(input.element.value).toBe(other.comment);
+    expect(document.activeElement).toBe(input.element);
+    await input.setValue('Revised second comment');
+    await new DOMWrapper(input.element.form!).trigger('submit');
+    expect(wrapper.emitted('updateAnnotation')).toEqual([[{ ...other, comment: 'Revised second comment' }]]);
+  });
+
+  it('shows a saved passage comment and emits a controlled edit for its opaque ID', async () => {
+    const wrapper = await annotated({ annotatable: false, annotations: [saved] });
+    const marker = wrapper.get('[data-markdown-annotation="note-2"]');
+    expect(marker.attributes('aria-label')).toBe('Original');
+    await marker.trigger('click');
+    const popup = wrapper.getComponent(AnnotationPopup);
+    expect(popup.props('initialValue')).toBe('Original');
+    popup.vm.$emit('submit', 'Revised');
+    await nextTick();
+    expect(wrapper.emitted('updateAnnotation')).toEqual([[{ ...saved, comment: 'Revised' }]]);
+    expect(saved.comment).toBe('Original');
+    expect(wrapper.emitted('annotate')).toBeUndefined();
+  });
+
+  it('cancels a saved comment edit without changing host data', async () => {
+    const wrapper = await annotated({ annotations: [saved] });
+    await wrapper.get('[data-markdown-annotation="note-2"]').trigger('click');
+    wrapper.getComponent(AnnotationPopup).vm.$emit('cancel');
+    await nextTick();
+    expect(wrapper.emitted('updateAnnotation')).toBeUndefined();
+    expect(saved.comment).toBe('Original');
+    expect(document.body.querySelector('.annotation-popup')).toBeNull();
+  });
+  it('keeps overlapping saved annotations independently editable', async () => {
+    const overlapping = { ...saved, id: 'other-note', comment: 'Other' };
+    const wrapper = await annotated({ annotations: [saved, overlapping] });
+    await wrapper.get('[data-markdown-annotation="other-note"]').trigger('click');
+    wrapper.getComponent(AnnotationPopup).vm.$emit('submit', 'Other revision');
+    await nextTick();
+    expect(wrapper.emitted('updateAnnotation')).toEqual([[{ ...overlapping, comment: 'Other revision' }]]);
+    await wrapper.get('[data-markdown-annotation="note-2"]').trigger('click');
+    expect(wrapper.getComponent(AnnotationPopup).props('initialValue')).toBe('Original');
+  });
+
+  function reveal(wrapper: Awaited<ReturnType<typeof annotated>>, id: string, options?: { edit?: boolean }) {
+    return (wrapper.vm as unknown as { revealAnnotation(id: string, options?: { edit?: boolean }): Promise<MarkdownAnnotationRevealResult> }).revealAnnotation(id, options);
+  }
+  it.each([false, true])('reveals the saved occurrence after remount with edit=%s', async edit => {
+    const initial = await annotated({ annotations: [saved] });
+    initial.unmount(); mounted.splice(mounted.indexOf(initial), 1);
+    const other = await annotated({ annotationDocument: { id: 'doc-B', revision: 'r1' }, annotations: [saved] });
+    const wrapper = await annotated({ outlineEnabled: true, annotations: [saved] });
+    const viewport = wrapper.get('.markdown-panel__document').element as HTMLElement;
+    const scrollTo = vi.fn(); Object.defineProperty(viewport, 'scrollTo', { value: scrollTo, configurable: true });
+    expect(await reveal(wrapper, 'note-2', { edit })).toEqual({ annotationId: 'note-2', status: 'resolved' });
+    expect(scrollTo).toHaveBeenCalledOnce();
+    expect(other.find('[data-markdown-annotation]').exists()).toBe(false);
+    if (edit) {
+      expect(document.activeElement).toBe(document.body.querySelector('.annotation-popup input'));
+      expect((document.activeElement as HTMLInputElement).value).toBe('Original');
+    } else {
+      expect(document.activeElement).toBe(wrapper.get('[data-markdown-annotation="note-2"]').element);
+      expect(document.body.querySelector('.annotation-popup')).toBeNull();
+    }
+  });
+
+  it.each([
+    ['unknown ID', [], 'missing'],
+    ['wrong document', [{ ...saved, anchor: { ...saved.anchor, document: { id: 'doc-B', revision: 'r1' } } }], 'missing'],
+    ['duplicate IDs', [saved, { ...saved }], 'ambiguous'],
+    ['changed revision', [{ ...saved, anchor: { ...saved.anchor, document: { id: 'doc-A', revision: 'r0' } } }], 'changed'],
+    ['different position', [{ ...saved, anchor: { ...saved.anchor, start: 6, end: 12 } }], 'changed'],
+    ['different quote', [{ ...saved, anchor: { ...saved.anchor, exact: 'Repeat' } }], 'changed'],
+    ['different context', [{ ...saved, anchor: { ...saved.anchor, prefix: 'Other ' } }], 'changed'],
+  ])('reports %s without searching for another matching passage', async (_name, annotations, status) => {
+    const wrapper = await annotated({ annotations });
+    const sentinel = document.createElement('button'); document.body.append(sentinel); sentinel.focus();
+    const scrollTo = vi.fn(); Object.defineProperty(wrapper.element, 'scrollTo', { value: scrollTo });
+    expect(await reveal(wrapper, 'note-2', { edit: true })).toEqual({ annotationId: 'note-2', status });
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(sentinel);
+    expect(document.body.querySelector('.annotation-popup')).toBeNull();
+  });
+  it.each(['loading', 'error'])('reports a saved target missing in a %s document', async state => {
+    const wrapper = await annotated({ state, annotations: [saved] });
+    expect(await reveal(wrapper, 'note-2')).toEqual({ annotationId: 'note-2', status: 'missing' });
+  });
+
+  it.each(['content', 'identity', 'annotations', 'unmount', 'newer reveal'])('prevents stale reveal after %s', async change => {
+    const wrapper = await annotated({ annotations: [saved] });
+    const scrollTo = vi.fn(); Object.defineProperty(wrapper.element, 'scrollTo', { value: scrollTo });
+    const pending = reveal(wrapper, 'note-2', { edit: true });
+    let newest: Promise<MarkdownAnnotationRevealResult> | undefined;
+    if (change === 'content') void wrapper.setProps({ content: content + ' changed' });
+    if (change === 'identity') void wrapper.setProps({ annotationDocument: { id: 'doc-B', revision: 'r1' } } as never);
+    if (change === 'annotations') void wrapper.setProps({ annotations: [] } as never);
+    if (change === 'unmount') { wrapper.unmount(); mounted.splice(mounted.indexOf(wrapper), 1); }
+    if (change === 'newer reveal') newest = reveal(wrapper, 'note-2');
+    expect(await pending).toEqual({ annotationId: 'note-2', status: 'changed' });
+    if (newest) expect((await newest).status).toBe('resolved');
+    else expect(scrollTo).not.toHaveBeenCalled();
+    expect(document.body.querySelector('.annotation-popup')).toBeNull();
+  });
+
+  it('captures a keyboard selection across ordinary visible Markdown blocks', async () => {
+    const wrapper = await annotated({ content: 'One **bold**.\n\nTwo `code`.' });
+    const range = document.createRange();
+    range.setStart(wrapper.get('strong').element.firstChild!, 0);
+    range.setEnd(wrapper.get('code').element.firstChild!, 4);
+    window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+    await wrapper.get('.markdown-panel__content').trigger('keyup', { key: 'ArrowRight', shiftKey: true });
+    await wrapper.get('[data-markdown-annotate]').trigger('click');
+    wrapper.getComponent(AnnotationPopup).vm.$emit('submit', 'Across blocks');
+    await nextTick();
+    expect(wrapper.emitted('annotate')).toEqual([[{
+      anchor: { version: 1, document: annotationDocument, start: 4, end: 17, exact: 'bold.Two code', prefix: 'One ', suffix: '.' },
+      text: 'bold.Two code', comment: 'Across blocks',
+    }]]);
+  });
+
 });

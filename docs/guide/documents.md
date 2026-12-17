@@ -22,6 +22,36 @@ All panels take `state` of `'idle' | 'loading' | 'error'` and an `error` message
 
 Markdown renders through the same pipeline as messages: code highlighting, KaTeX, Mermaid diagrams and links. The optional outline lists headings (`collectMarkdownHeadings` exposes the same data) and follows the reading position. Relative file links emit `openFile(href)` for the host to resolve.
 
+### Capture and reopen a comment
+
+Supply an opaque document identity and a content revision to enable Markdown annotations:
+
+```vue
+<MarkdownPanel
+  ref="markdownPanel"
+  :content="markdown"
+  :annotation-document="{ id: documentId, revision: contentRevision }"
+  :annotations="savedAnnotations"
+  annotatable
+  @annotate="addToComposer"
+  @update-annotation="updateComposerAnnotation"
+/>
+```
+
+`annotate` emits `MarkdownAnnotationInput`: captured rendered `text`, `comment` and a serializable `anchor`. Assign an opaque unique `id`, retain the capture in your composer state and supply it back as a `MarkdownAnnotation`. `updateAnnotation` emits a replacement record for the same ID; your app owns applying and persisting the edit. The existing shared popup provides dictation when the renderer has transcription capability.
+
+For a composer Edit action, reopen the captured document in your application, supply its saved records, wait for mounting, then call:
+
+```ts
+await nextTick();
+const result = await markdownPanel.value.revealAnnotation(saved.id, { edit: true });
+if (result.status !== 'resolved') showCapturedFeedback(saved);
+```
+
+This scrolls to the exact saved occurrence and focuses the existing comment editor with its saved comment. Omit `edit: true` to reveal/highlight and focus the marker only. Saved annotations work without enabling new captures.
+
+Use a stable document ID and a revision that changes whenever the source changes. The panel never searches for another matching quote after a mismatch: repeated passages cannot silently retarget. An unavailable, ambiguous or changed source should leave your composer capture available for feedback. The SDK owns no file reopening, persistence or dispatch. See the [exact anchor contract and capture limitations](/api/documents#markdown-annotation-contract).
+
 ## Source
 
 ```vue
@@ -98,7 +128,7 @@ classifyFile('package-lock.json'); // 'other'
 
 ## Annotations
 
-`AnnotationPopup` collects a comment next to an anchor rectangle (`placement` `'above'` or `'below'`, `strategy` `'absolute'` or `'fixed'`). With `commandEnterSubmit`, Cmd/Ctrl+Enter submits through the separate `command-submit` event. When the host supports transcription, the popup shows a microphone. Set `optional` when an empty comment is acceptable, such as a measurement that speaks for itself.
+`AnnotationPopup` collects a comment next to an anchor rectangle (`placement` `'above'` or `'below'`, `strategy` `'absolute'` or `'fixed'`). With `commandEnterSubmit`, Cmd/Ctrl+Enter submits through the separate `command-submit` event. When the host supports transcription, the popup shows a microphone. Active Markdown and code passages use the shared semantic primary-container highlight colors; annotation controls use the shared interactive states. Set `optional` when an empty comment is acceptable, such as a measurement that speaks for itself.
 
 Route annotations into the conversation as a visible prompt, so the person sees what was sent. The host decides the wording.
 

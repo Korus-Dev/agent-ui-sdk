@@ -56,7 +56,7 @@
 
 <script setup lang="ts">
 import { documentTranslation as translate } from './document-messages';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ComposerVoiceButton from '../chat/ChatComposerVoiceButton.vue';
 import ComposerVoiceField from '../chat/ChatComposerVoiceField.vue';
 import { getNativeRendererApi } from '../native-capabilities';
@@ -106,6 +106,7 @@ const popup = ref<HTMLFormElement | null>(null);
 const selectionStart = ref(draft.value.length);
 const selectionEnd = ref(draft.value.length);
 const voiceSubmitPending = ref(false);
+let transcriptCaret: number | null = null;
 const voiceVisible = computed(() => getNativeRendererApi()?.capabilities.transcription === true);
 const voiceController = useComposerVoice({
   isDisabled: () => false,
@@ -188,6 +189,14 @@ function rememberSelection(): void {
   selectionEnd.value = input.value?.selectionEnd ?? selectionStart.value;
 }
 
+function restoreTranscriptFocus(): void {
+  if (transcriptCaret === null || !input.value) return;
+  input.value.focus();
+  input.value.setSelectionRange(transcriptCaret, transcriptCaret);
+  transcriptCaret = null;
+}
+watch(voiceBusy, busy => { if (!busy) void nextTick(restoreTranscriptFocus); }, { flush: 'post' });
+
 function insertTranscript(value: string): void {
   const transcript = value.trim();
   if (!transcript) return;
@@ -202,10 +211,8 @@ function insertTranscript(value: string): void {
   draft.value = `${before}${insertion}${after}`;
   selectionStart.value = nextCaret;
   selectionEnd.value = nextCaret;
-  void nextTick(() => {
-    input.value?.focus();
-    input.value?.setSelectionRange(nextCaret, nextCaret);
-  });
+  transcriptCaret = nextCaret;
+  void nextTick(restoreTranscriptFocus);
 }
 
 function submitWithCommandEnter(event: KeyboardEvent): void {
