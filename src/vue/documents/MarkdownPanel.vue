@@ -89,6 +89,7 @@
     >{{ $t('surface.markdownPanel.annotate') }}</button>
     <AnnotationPopup
       v-if="annotationDraft"
+      :key="annotationDraft.id"
       :anchor="annotationDraft.rect"
       :description="annotationDraft.input.text"
       :label="$t('surface.markdownPanel.annotationComment')"
@@ -207,7 +208,13 @@ const submitAnnotation = computed(() => {
   const draft = annotationDraft.value;
   return (comment: string) => { if (draft && annotationDraft.value === draft) saveAnnotation(comment); };
 });
-watch(() => [props.content, props.state, props.annotationDocument?.id, props.annotationDocument?.revision, props.annotatable], dismissAnnotation, { flush: 'sync' });
+watch([
+  () => props.content,
+  () => props.state,
+  () => props.annotationDocument?.id,
+  () => props.annotationDocument?.revision,
+  () => props.annotatable,
+], dismissAnnotation, { flush: 'sync' });
 onBeforeUnmount(dismissAnnotation);
 function saveAnnotation(comment: string): void {
   if (!annotationDraft.value) return;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils';
+import { DOMWrapper, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MarkdownAnnotationRevealResult } from '../../../src/vue/documents/markdown-annotations';
@@ -357,6 +357,38 @@ describe('MarkdownPanel annotations', () => {
   });
 
   const saved = { id: 'note-2', anchor: { version: 1 as const, document: annotationDocument, start: 20, end: 26, exact: 'repeat', prefix: 'First repeat.Second ', suffix: '.' }, text: 'repeat', comment: 'Original' };
+  const commentInput = () => new DOMWrapper(document.querySelector<HTMLInputElement>('.annotation-popup input')!);
+  it('keeps an unsaved draft when the host recreates the same document identity', async () => {
+    const wrapper = await annotated();
+    await selectRepeat(wrapper);
+    await wrapper.get('[data-markdown-annotate]').trigger('click');
+    await commentInput().setValue('Unfinished');
+
+    await wrapper.setProps({ annotationDocument: { ...annotationDocument } });
+    expect(document.querySelector<HTMLInputElement>('.annotation-popup input')?.value).toBe('Unfinished');
+    await wrapper.setProps({ annotationDocument: { ...annotationDocument, revision: 'r2' } });
+    expect(document.querySelector('.annotation-popup')).toBeNull();
+  });
+
+  it('isolates drafts when activating a different marker without a pointerdown', async () => {
+    const other = { ...saved, id: 'other', comment: 'Second comment' };
+    const wrapper = await annotated({ annotations: [saved, other] });
+    await wrapper.get('[data-markdown-annotation="note-2"]').trigger('click');
+    await commentInput().setValue('Unsaved first edit');
+
+    // Keyboard activation focuses the marker and clicks it without an outside pointerdown.
+    const marker = wrapper.get<HTMLButtonElement>('[data-markdown-annotation="other"]');
+    marker.element.focus();
+    await marker.trigger('click');
+    await nextTick();
+    const input = commentInput();
+    expect(input.element.value).toBe(other.comment);
+    expect(document.activeElement).toBe(input.element);
+    await input.setValue('Revised second comment');
+    await new DOMWrapper(input.element.form!).trigger('submit');
+    expect(wrapper.emitted('updateAnnotation')).toEqual([[{ ...other, comment: 'Revised second comment' }]]);
+  });
+
   it('shows a saved passage comment and emits a controlled edit for its opaque ID', async () => {
     const wrapper = await annotated({ annotatable: false, annotations: [saved] });
     const marker = wrapper.get('[data-markdown-annotation="note-2"]');
