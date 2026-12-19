@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.2
+
+- Built on Multi Agent SDK 0.33.0. Applications using 0.29.x through 0.32.x remain compatible.
+
 ## 0.33.1
 
 - Built on Multi Agent SDK 0.32.0. Applications using 0.29.x, 0.30.x or 0.31.x remain compatible.
