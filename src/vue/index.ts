@@ -101,6 +101,8 @@ export {
 export { createQueuedChatPrompt } from './chat/queued-prompts';
 export { commandDescription, filterComposerCommands } from './chat/composer-commands';
 export {
+  COMPOSER_MENTION_DRAG_TYPE,
+  setComposerMentionDragData,
   filterComposerMentionGroups,
   findComposerMention,
   type ComposerMentionGroup,

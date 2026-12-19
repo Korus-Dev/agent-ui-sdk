@@ -24,6 +24,7 @@ import {
 export type RichTextEditorExpose = {
   autoResize: () => void;
   focusEnd: () => void;
+  getCaretAtPoint: (x: number, y: number) => number | null;
   getSelectionRange: () => { end: number; start: number; valid: boolean };
   insertTextAtSelection: (value: string) => void;
   readText: () => string;
@@ -194,6 +195,24 @@ function getSelectionRange(): { end: number; start: number; valid: boolean } {
   const start = canonicalOffsetForDomPosition(element, range.startContainer, range.startOffset);
   const end = canonicalOffsetForDomPosition(element, range.endContainer, range.endOffset);
   return { end: Math.max(start, end), start: Math.min(start, end), valid: true };
+}
+
+function getCaretAtPoint(x: number, y: number): number | null {
+  const root = editor.value;
+  if (!root || root.getAttribute('contenteditable') !== 'true' || root.closest('[aria-readonly="true"], [readonly], [inert]')) return null;
+  const point = document.caretPositionFromPoint?.(x, y);
+  const range = point ? null : document.caretRangeFromPoint?.(x, y);
+  const node = point?.offsetNode ?? range?.startContainer;
+  const offset = point?.offset ?? range?.startOffset;
+  if (!node || offset === undefined || !root.contains(node)) return caretPosition.value;
+
+  // A custom chip can contain arbitrary slot markup, but is atomic in the prompt.
+  const chip = (node instanceof Element ? node : node.parentElement)?.closest('[data-prompt-mention]');
+  if (chip && root.contains(chip)) {
+    const rect = chip.getBoundingClientRect();
+    return canonicalOffsetForDomPosition(root, chip, 0) + (x < rect.left + rect.width / 2 ? 0 : canonicalNodeLength(chip));
+  }
+  return canonicalOffsetForDomPosition(root, node, offset);
 }
 
 function canonicalOffsetForDomPosition(root: HTMLElement, target: Node, offset: number): number {
@@ -455,6 +474,7 @@ function unmountChipHosts(): void {
 defineExpose<RichTextEditorExpose>({
   autoResize,
   focusEnd,
+  getCaretAtPoint,
   getSelectionRange,
   insertTextAtSelection,
   readText,
@@ -504,9 +524,11 @@ defineExpose<RichTextEditorExpose>({
 }
 
 .chat-rich-text-editor :deep(.chat-rich-text-editor__chip-token-host) {
+  /* Match the message chip baseline without adding the offset to the line height. */
+  --chip-baseline-offset: -2px;
   display: inline-block;
   max-width: 220px;
-  margin: 0 var(--space-1);
-  vertical-align: -2px;
+  margin: 0 var(--space-1) var(--chip-baseline-offset);
+  vertical-align: var(--chip-baseline-offset);
 }
 </style>

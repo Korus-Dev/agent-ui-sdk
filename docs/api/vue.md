@@ -133,6 +133,14 @@ Pass a `summary` string and an ordered `actions` array of `{ id: string, label: 
 
 `ComposerMenu`, `ComposerMenuList`, `ComposerSendButton`, `ComposerActionMenu`, `ComposerActiveModes`, `ComposerSlashMenu`, `ComposerSkillMenu`, `ComposerPluginMenu`, `ComposerFileMentionMenu`, `ComposerAtMentionMenu`, `ComposerShelf`, `ComposerDrawer`, `ComposerDrawerRow`, `ComposerVoiceButton`, `ComposerVoiceField`, `RichTextEditor`, `MentionChip`, `ContextUsageIndicator`, `UltrafastIcon`.
 
+#### Dropping custom mentions
+
+The package root exports `COMPOSER_MENTION_DRAG_TYPE` (`application/x-agent-ui-composer-mention`) and `setComposerMentionDragData(transfer: DataTransfer, item: { value: string }): void`. The helper writes only the stable value and leaves other formats and `effectAllowed` untouched.
+
+`Composer` accepts this format as a copy. It looks up the exact value in the current `mentionGroups`, inserts the first matching item at the pointer and fires `mentionSelect(item, group)` as for an @ selection. Unknown values and disabled or read-only editors suppress native text insertion. File drags continue through the pane’s attachment handler.
+
+`RichTextEditorExpose.getCaretAtPoint(x: number, y: number): number | null` maps viewport coordinates to a prompt offset, treating chips as indivisible. It returns the last caret position when the browser cannot locate a caret inside the editor and `null` when editing is unavailable.
+
 ### Message family
 
 `MessageBlock`, `MessageActions`, `MessageEditor`, `UserText`, `CompactionMessage`, `FollowUps`, `WorkGroup`, `FoldTransition`, `IconButton`, `CopyButton`, `AnimatedDiffStat`, `TurnGitInfo`.

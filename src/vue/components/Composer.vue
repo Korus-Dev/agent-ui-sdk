@@ -6,6 +6,8 @@
     aria-label="Prompt composer"
     @submit.prevent="submitPrompt"
     @keydown.esc="handleVoiceEscape"
+    @dragover="handleMentionDrag"
+    @drop="handleMentionDrag"
   >
     <slot name="before" />
     <ChatComposerAtMentionMenu
@@ -184,7 +186,7 @@ import { useHostCapabilities } from '../native-capabilities';
 import type { ComposerState } from '../composer-state';
 import { normalizeComposerState } from '../composer-state';
 import { clipboardText } from '../chat/clipboard-text';
-import type { ComposerMentionGroup, ComposerMentionItem } from '../chat/composer-mentions-custom';
+import { COMPOSER_MENTION_DRAG_TYPE, type ComposerMentionGroup, type ComposerMentionItem } from '../chat/composer-mentions-custom';
 
 // Stryker disable all: Vue compiler macros cannot be wrapped in mutation activation branches.
 const props = defineProps<{
@@ -818,6 +820,26 @@ function emitComposerState(): void {
   if (sameComposerState(state, lastEmittedComposerState)) return;
   lastEmittedComposerState = state;
   emit('update:composerState', state);
+}
+
+function handleMentionDrag(event: DragEvent): void {
+  const transfer = event.dataTransfer;
+  if (!transfer?.types.includes(COMPOSER_MENTION_DRAG_TYPE) || transfer.types.includes('Files')) return;
+  // Always suppress native text/plain insertion, even if the catalog changed mid-drag.
+  event.preventDefault();
+  event.stopPropagation();
+  const editor = props.disabled ? null : editorEl.value;
+  transfer.dropEffect = editor ? 'copy' : 'none';
+  if (!editor || event.type !== 'drop') return;
+  const value = transfer.getData(COMPOSER_MENTION_DRAG_TYPE);
+  if (!value) return;
+  for (const group of props.mentionGroups ?? []) {
+    const item = group.items.find(candidate => candidate.value === value);
+    if (!item) continue;
+    const caret = editor.getCaretAtPoint(event.clientX, event.clientY);
+    if (caret !== null) selectMention(item, group, { start: caret, end: caret });
+    return;
+  }
 }
 
 function handleEditorPaste(event: ClipboardEvent): void {

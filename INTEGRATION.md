@@ -92,6 +92,10 @@ Hosts that decorate the typed prompt before sending it (for example, appending a
 
 All harnesses use the same neutral session/controller composition. Keep provider lifecycle and protocol handling in Multi Agent SDK or application host adapters. Slots and `focusComposer` remain part of the generic pane.
 
+## Dragging custom mentions
+
+Pass the same stable value used in `mentionGroups` to `setComposerMentionDragData(event.dataTransfer, { value })` during `dragstart`. Allow copying on the source. The composer resolves the item from its current catalog and uses the existing `mentionSelect` action. See the [composer guide](docs/guide/composer.md#host-mention-groups).
+
 ## Controlled model picker
 
 `ModelPicker` accepts a neutral `models` catalog and consumer-owned `selection` (`model`, `reasoningEffort`, `serviceTier`). It emits `update:selection` for user choices and `select` when a model/effort choice completes. It never loads catalogs or stores preferences. Optional model labels fall back to the model identifier. `loading`, `disabled` and accessible-label props are explicit inputs. The `header` slot hosts application provider controls; `service-tier` supplies controlled tier items and a selection callback when the host wants its own icons. Korus owns the outer popover, provider tabs/icons, remembered defaults, remote-host routing, loading races and persistence. History selection remains application-owned.

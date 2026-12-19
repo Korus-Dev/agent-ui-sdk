@@ -160,34 +160,28 @@ function mentionTitle(token: Extract<UserTextToken, { type: 'plugin-mention' | '
   display: none;
 }
 
-:global(.agent-ui-theme--dark) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light,
-:global([data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light {
+:is(.agent-ui-theme--dark, [data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light {
   display: none;
 }
 
-:global(.agent-ui-theme--dark) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark,
-:global([data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark {
+:is(.agent-ui-theme--dark, [data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark {
   display: block;
 }
 
-:global(.agent-ui-theme--dark) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon,
-:global([data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon {
+:is(.agent-ui-theme--dark, [data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon {
   display: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  :global(.agent-ui-theme--system) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light,
-  :global([data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light {
+  :is(.agent-ui-theme--system, [data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light {
     display: none;
   }
 
-  :global(.agent-ui-theme--system) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark,
-  :global([data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark {
+  :is(.agent-ui-theme--system, [data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark {
     display: block;
   }
 
-  :global(.agent-ui-theme--system) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon,
-  :global([data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon {
+  :is(.agent-ui-theme--system, [data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon {
     display: none;
   }
 }

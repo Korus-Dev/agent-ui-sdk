@@ -1,5 +1,12 @@
 import { filterComposerSearchItems } from './composer-search';
 
+export const COMPOSER_MENTION_DRAG_TYPE = 'application/x-agent-ui-composer-mention';
+
+/** Leave other drag formats and the source's allowed operations intact. */
+export function setComposerMentionDragData(transfer: DataTransfer, item: Pick<ComposerMentionItem, 'value'>): void {
+  transfer.setData(COMPOSER_MENTION_DRAG_TYPE, item.value);
+}
+
 export type ComposerMentionItem<Payload = unknown> = {
   id: string;
   /** Stable text stored after the `@` prefix. */

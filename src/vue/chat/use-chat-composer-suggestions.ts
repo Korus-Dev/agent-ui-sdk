@@ -243,8 +243,8 @@ export function useChatComposerSuggestions<Payload = unknown>(options: ChatCompo
   function selectMention(
     item: ComposerMentionItem<Payload>,
     group: ComposerMentionGroup<Payload>,
+    mention: { start: number; end: number } | null = activeFileMention.value,
   ): void {
-    const mention = activeFileMention.value
     if (!mention) return
     insertMention({ type: 'mention', kind: 'custom', id: item.id, value: item.value, label: item.label, groupId: group.id }, mention.start, mention.end)
     const catalogGroup = options.mentionGroups?.().find((candidate) => candidate.id === group.id) ?? group

@@ -46,6 +46,20 @@ const mentionGroups: ComposerMentionGroup<Ticket>[] = [{
 
 Selecting an item calls `actions.mentionSelect(item, group)`. Render custom rows with the pane's `suggestion-item` and `mention` slots; user messages render the same chips with `mentionGroups`.
 
+To let someone drag a ticket into the composer, add its catalog value during `dragstart`. Use `copyMove` when the same drag can reorder the source list.
+
+```ts
+import { setComposerMentionDragData } from '@korus-dev/agent-ui-sdk';
+
+function dragTicket(event: DragEvent, ticket: Ticket) {
+  if (!event.dataTransfer) return;
+  event.dataTransfer.effectAllowed = 'copyMove';
+  setComposerMentionDragData(event.dataTransfer, { value: ticket.key });
+}
+```
+
+The composer inserts the same chip as the @ menu and focuses the caret after it. Use unique values across groups so each drag identifies one item.
+
 ## Keyboard
 
 | Key | Action |

@@ -7,6 +7,8 @@ import { h, nextTick, reactive, ref, type Component } from 'vue';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   ConversationPane,
+  COMPOSER_MENTION_DRAG_TYPE,
+  setComposerMentionDragData,
   createConversationPaneController,
   Message,
   MessageList,
@@ -1674,12 +1676,12 @@ describe('ConversationPane with provider fixtures', () => {
     const fileDrop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent;
     Object.defineProperty(fileDrop, 'dataTransfer', { value: { files: [file], types: ['Files'] } });
 
-    pane.element.dispatchEvent(fileDrag);
+    composerEditor(wrapper).element.dispatchEvent(fileDrag);
     pane.element.dispatchEvent(textDrag);
     pane.element.dispatchEvent(unavailableDrag);
     pane.element.dispatchEvent(emptyDrop);
     pane.element.dispatchEvent(unavailableDrop);
-    pane.element.dispatchEvent(fileDrop);
+    composerEditor(wrapper).element.dispatchEvent(fileDrop);
 
     expect(fileDrag.defaultPrevented).toBe(true);
     expect(textDrag.defaultPrevented).toBe(false);
@@ -3298,6 +3300,68 @@ describe('ConversationPane with provider fixtures', () => {
     expect(wrapper.emitted('menuSelect')?.[0]).toStrictEqual([menuItems[0]]);
   });
 
+  it('inserts a dropped catalog mention at the pointer and focuses the caret after the chip', async () => {
+    const group = routingMentionGroup;
+    const item = group.items[0]!;
+    const wrapper = mountConversation({ attachTo: document.body, props: { mentionGroups: [group] } });
+    const editor = composerEditor(wrapper).element;
+    await setComposerText(wrapper, 'Ask tomorrow');
+    const hit = vi.fn(() => ({ offsetNode: editor.firstChild, offset: 4 }));
+    Object.defineProperty(document, 'caretPositionFromPoint', { configurable: true, value: hit });
+    onTestFinished(() => { Reflect.deleteProperty(document, 'caretPositionFromPoint'); wrapper.unmount(); });
+
+    const transfer = mentionDrag(item.value);
+    expect(transfer.data.getData(COMPOSER_MENTION_DRAG_TYPE)).toBe(item.value);
+    expect(transfer.data.getData('text/plain')).toBe('raw-id');
+    expect(transfer.dispatch(editor, 'dragover').defaultPrevented).toBe(true);
+    expect(transfer.data.dropEffect).toBe('copy');
+    expect(transfer.data.effectAllowed).toBe('copyMove');
+    expect(transfer.dispatch(editor, 'drop').defaultPrevented).toBe(true);
+    await nextTick();
+    expect(hit).toHaveBeenCalledWith(42, 17);
+    expect(wrapper.emitted('mentionSelect')).toStrictEqual([[item, group]]);
+    const rich = wrapper.getComponent(RichTextEditor).vm as unknown as RichTextEditorExpose;
+    expect(rich.readContent()).toStrictEqual([
+      { type: 'text', text: 'Ask ' },
+      { type: 'mention', kind: 'custom', id: item.id, value: item.value, label: item.label, groupId: group.id },
+      { type: 'text', text: ' tomorrow' },
+    ]);
+    expect(document.activeElement).toBe(editor);
+    const caret = 'Ask '.length + item.label.length + 1;
+    expect(rich.getSelectionRange()).toEqual({ start: caret, end: caret, valid: true });
+  });
+
+  it('keeps an existing chip intact when the browser reports a drop inside its label', async () => {
+    const item = routingMentionGroup.items[0]!;
+    const wrapper = mountConversation({ props: { mentionGroups: [routingMentionGroup] } });
+    const editor = composerEditor(wrapper).element;
+    await setComposerText(wrapper, '@routing');
+    await wrapper.get('.chat-composer-at-menu__item').trigger('mousedown');
+    const chip = wrapper.get('[data-mention-value]').element;
+    const range = document.createRange();
+    range.selectNodeContents(chip.querySelector('span')!);
+    Object.defineProperty(document, 'caretRangeFromPoint', { configurable: true, value: () => range });
+    onTestFinished(() => { Reflect.deleteProperty(document, 'caretRangeFromPoint'); wrapper.unmount(); });
+    mentionDrag(item.value).dispatch(editor, 'drop');
+    await nextTick();
+    expect(wrapper.findAll('[data-mention-value]')).toHaveLength(2);
+    expect(composerValue(wrapper)).toBe(`${item.label}${item.label}  `);
+  });
+
+  it.each(['removed', 'disabled', 'read-only'])('suppresses a mention drag’s plain text fallback when %s', async reason => {
+    const wrapper = mountConversation({ props: { mentionGroups: [routingMentionGroup] } });
+    const editor = composerEditor(wrapper).element;
+    const transfer = mentionDrag(routingMentionGroup.items[0]!.value);
+    transfer.dispatch(editor, 'dragover');
+    if (reason === 'removed') await wrapper.setProps({ mentionGroups: [] });
+    if (reason === 'disabled') await wrapper.setProps({ disabled: true });
+    if (reason === 'read-only') editor.setAttribute('contenteditable', 'false');
+    expect(transfer.dispatch(editor, 'drop').defaultPrevented).toBe(true);
+    expect(composerValue(wrapper)).toBe('');
+    expect(wrapper.emitted('mentionSelect')).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it('routes host mention groups and rendering through the stock pane', async () => {
     const group = {
       id: 'threads',
@@ -3930,6 +3994,23 @@ describe('ConversationPane with provider fixtures', () => {
     expect(wrapper.find('[aria-label="Copy"]').exists()).toBe(true);
   });
 });
+
+function mentionDrag(value: string) {
+  const values = new Map([['text/plain', 'raw-id']]);
+  const data = {
+    get types() { return [...values.keys()]; },
+    files: [], effectAllowed: 'copyMove', dropEffect: 'none',
+    setData: (type: string, text: string) => values.set(type, text),
+    getData: (type: string) => values.get(type) ?? '',
+  } as unknown as DataTransfer;
+  setComposerMentionDragData(data, { value });
+  return { data, dispatch(element: HTMLElement, type: string) {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 42, clientY: 17 });
+    Object.defineProperty(event, 'dataTransfer', { value: data });
+    element.dispatchEvent(event);
+    return event;
+  } };
+}
 
 function composerEditor(wrapper: VueWrapper) {
   return wrapper.get<HTMLElement>('.chat-rich-text-editor');

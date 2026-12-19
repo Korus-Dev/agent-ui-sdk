@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Drag a custom mention into the composer to insert the same chip as the @ menu at the drop point.
+
 ## 0.33.2
 
 - Built on Multi Agent SDK 0.33.0. Applications using 0.29.x through 0.32.x remain compatible.

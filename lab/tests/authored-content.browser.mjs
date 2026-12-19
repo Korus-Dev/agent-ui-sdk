@@ -177,10 +177,17 @@ try {
     await editor.press('Enter');
     assert.deepEqual((await page.evaluate(() => window.authoredFixture.read().submitted)).options.content, [expected[0], { ...expected[1], label: 'Cp' }]);
     await page.evaluate(() => window.authoredFixture.reset());
+    const composerHeight = () => editor.evaluate(element => element.closest('.chat-composer').getBoundingClientRect().height);
+    const singleLineHeight = await composerHeight();
     await focusEnd(editor); await editor.pressSequentially('@Al');
     await page.locator('.chat-composer-at-menu__item').filter({ hasText: 'Alex' }).waitFor();
+    assert.equal(await composerHeight(), singleLineHeight, 'Typing a single line keeps the empty composer height');
     await editor.press('Enter');
     await editor.locator('[data-mention-value="agent:1"]').waitFor();
+    assert.equal(await composerHeight(), singleLineHeight, 'A mention chip must not increase the single-line composer height');
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    assert.equal(await composerHeight(), singleLineHeight, 'The same mention stays visible at single-line height in dark mode');
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await page.locator('.chat-composer__send').click();
     assert.deepEqual((await page.evaluate(() => window.authoredFixture.read().submitted)).options.content, [
       { type: 'mention', kind: 'custom', id: 'agent-1', value: 'agent:1', label: 'Alex', groupId: 'agents' },
