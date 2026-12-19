@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.34.0
 
+- Built on Multi Agent SDK 0.33.0.
 - Drag a custom mention into the composer to insert the same chip as the @ menu at the drop point.
+- Mention chips have a softer background and keep single-line prompts at the same height.
+- Fixed a dark mode issue where mention icon styles could hide the entire conversation.
 
 ## 0.33.2
 
