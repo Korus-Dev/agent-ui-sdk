@@ -224,7 +224,7 @@ describe('ChatRichTextEditor DOM contract', () => {
     expect(api(wrapper).readText()).toBe('Gmail README.md Commit-Push (cp) Thread one');
     expect(fileHost.get('svg').classes()).toContain('tabler-icon-file-text');
     expect(skillHost.get('svg').classes()).toContain('tabler-icon-sparkle-highlight');
-    expect(customHost.get('svg').classes()).toContain('tabler-icon-plug-connected');
+    expect(customHost.get('svg').classes()).toContain('tabler-icon-at');
   });
 
   it('unmounts hosted mention components before replacing their DOM', () => {

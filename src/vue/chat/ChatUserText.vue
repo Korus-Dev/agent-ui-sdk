@@ -6,7 +6,14 @@
         <code v-else-if="token.type === 'code'">{{ token.text }}</code>
         <a v-else-if="token.type === 'link'" class="chat-message-link" :href="token.href" target="_blank" rel="noopener noreferrer">{{ token.text }}</a>
         <br v-else-if="token.type === 'line-break'">
-        <ChatMentionChip v-else-if="token.type === 'file-mention'" kind="file" :name="token.displayName" class="chat-user-text__mention chat-user-text__mention--file" :title="token.displayName" />
+        <ChatMentionChip
+          v-else-if="token.type === 'file-mention'"
+          kind="file"
+          :name="token.displayName"
+          :title="token.displayName"
+          class="chat-user-text__mention chat-user-text__mention--file"
+          v-bind="resolveMention({ kind: 'file', id: token.href, surface: 'message' })"
+        />
         <slot
           v-else-if="token.type === 'custom-mention'"
           name="mention"
@@ -15,7 +22,15 @@
           :token="token"
           surface="message"
         >
-          <ChatMentionChip kind="plugin" :name="token.displayName" class="chat-user-text__mention chat-user-text__mention--custom" :title="token.item.description || token.displayName" />
+          <ChatMentionChip
+            kind="custom"
+            :name="token.displayName"
+            :title="token.item.description || token.displayName"
+            class="chat-user-text__mention chat-user-text__mention--custom"
+            v-bind="resolveMention({
+              kind: 'custom', id: token.item.id, groupId: token.group.id, value: token.item.value, surface: 'message',
+            })"
+          />
         </slot>
         <ChatMentionChip
           v-else
@@ -24,57 +39,23 @@
           class="chat-user-text__mention"
           :class="`chat-user-text__mention--${token.type === 'plugin-mention' ? 'plugin' : 'skill'}`"
           :title="mentionTitle(token)"
-        >
-          <template #icon>
-            <span
-              class="chat-user-text__mention-icon-frame"
-              :class="{
-                'chat-user-text__mention-icon-frame--has-light': mentionIcon(token, 'light'),
-                'chat-user-text__mention-icon-frame--has-dark': mentionIcon(token, 'dark'),
-              }"
-            >
-              <img
-                v-if="mentionIcon(token, 'light')"
-                class="chat-user-text__mention-image chat-user-text__mention-image--light"
-                :src="mentionIcon(token, 'light')!"
-                alt=""
-                aria-hidden="true"
-                decoding="async"
-                loading="lazy"
-                referrerpolicy="no-referrer"
-                @error="failedIconUrls.add(mentionIcon(token, 'light')!)"
-              >
-              <img
-                v-if="mentionIcon(token, 'dark')"
-                class="chat-user-text__mention-image chat-user-text__mention-image--dark"
-                :src="mentionIcon(token, 'dark')!"
-                alt=""
-                aria-hidden="true"
-                decoding="async"
-                loading="lazy"
-                referrerpolicy="no-referrer"
-                @error="failedIconUrls.add(mentionIcon(token, 'dark')!)"
-              >
-              <PlugIcon
-                v-if="token.type === 'plugin-mention'"
-                class="chat-user-text__mention-icon"
-                aria-hidden="true"
-              />
-              <SparklesIcon v-else class="chat-user-text__mention-icon" aria-hidden="true" />
-            </span>
-          </template>
-        </ChatMentionChip>
+          v-bind="resolveMention({
+            kind: token.type === 'plugin-mention' ? 'plugin' : 'skill',
+            id: mentionId(token, promptContent !== undefined),
+            surface: 'message',
+          })"
+        />
       </template>
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive } from 'vue';
+import { computed } from 'vue';
 import type { PromptPart, PluginSummary, SkillSummary } from '@korus-dev/multi-agent-sdk';
-import { PlugIcon, SparklesIcon } from '../shared/icons/app-icons';
+import { useMentionPresentation } from './mention-presentation';
 import ChatMentionChip from './ChatMentionChip.vue';
-import { parseAuthoredUserText, type UserTextToken } from './user-text';
+import { mentionId, parseAuthoredUserText, type UserTextToken } from './user-text';
 import type { ComposerMentionGroup } from './composer-mentions-custom';
 
 // Stryker disable all: Vue compiler macros cannot be wrapped in mutation activation branches.
@@ -91,7 +72,7 @@ const props = withDefaults(defineProps<{
 });
 // Stryker restore all
 
-const failedIconUrls = reactive(new Set<string>());
+const resolveMention = useMentionPresentation();
 const tokens = computed(() => parseAuthoredUserText(props.content, props.promptContent, props.plugins, props.skills, props.mentionGroups));
 
 // Stryker disable all: Vue compiler macros cannot be wrapped in mutation activation branches.
@@ -105,21 +86,6 @@ defineSlots<{
 }>();
 // Stryker restore all
 
-function mentionIcon(
-  token: Extract<UserTextToken, { type: 'plugin-mention' | 'skill-mention' }>,
-  theme: 'light' | 'dark',
-): string | null {
-  const value = token.type === 'plugin-mention'
-    ? (theme === 'dark' && token.plugin?.iconUrlDark !== token.plugin?.iconUrl
-      ? token.plugin?.iconUrlDark
-      : theme === 'light' ? token.plugin?.iconUrl : undefined)
-    : (theme === 'light' ? token.skill?.iconSmall : undefined);
-  if (!value) return null;
-  if (failedIconUrls.has(value)) return null;
-  if (value.startsWith('blob:') || value.startsWith('https://')) return value;
-  return /^data:image\/(?:avif|bmp|gif|jpeg|png|svg\+xml|webp|x-icon);base64,/i.test(value) ? value : null;
-}
-
 function mentionTitle(token: Extract<UserTextToken, { type: 'plugin-mention' | 'skill-mention' }>): string {
   if (token.type === 'plugin-mention') {
     return token.plugin?.shortDescription || token.displayName;
@@ -130,64 +96,12 @@ function mentionTitle(token: Extract<UserTextToken, { type: 'plugin-mention' | '
 
 <style scoped>
 .chat-user-text {
+  --chat-mention-tint: 70%;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .chat-user-text__mention {
   vertical-align: -2px;
-}
-
-.chat-user-text__mention-icon-frame,
-.chat-user-text__mention-icon,
-.chat-user-text__mention-image {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  flex: 0 0 var(--icon-sm);
-}
-
-.chat-user-text__mention-icon-frame {
-  position: relative;
-  display: inline-flex;
-}
-
-.chat-user-text__mention-icon {
-  display: block;
-}
-
-.chat-user-text__mention-icon-frame--has-light .chat-user-text__mention-icon,
-.chat-user-text__mention-image--dark {
-  display: none;
-}
-
-:is(.agent-ui-theme--dark, [data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light {
-  display: none;
-}
-
-:is(.agent-ui-theme--dark, [data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark {
-  display: block;
-}
-
-:is(.agent-ui-theme--dark, [data-theme="dark"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon {
-  display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  :is(.agent-ui-theme--system, [data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--light {
-    display: none;
-  }
-
-  :is(.agent-ui-theme--system, [data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-image--dark {
-    display: block;
-  }
-
-  :is(.agent-ui-theme--system, [data-theme="system"]) .chat-user-text__mention-icon-frame--has-dark .chat-user-text__mention-icon {
-    display: none;
-  }
-}
-
-.chat-user-text__mention-image {
-  border-radius: 0.2em;
-  object-fit: contain;
 }
 </style>

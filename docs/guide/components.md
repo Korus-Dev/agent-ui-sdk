@@ -232,7 +232,7 @@ Emits `update:selection` (a whole `ModelSelection`) and `update:harness` (the ta
 
 ### MentionChip
 
-Renders a `file`, `plugin` or `skill` mention: `kind`, `name` and optional `iconUrl`.
+Renders a `file`, `plugin`, `skill` or `custom` chip with `kind` and `name`. Pass a Vue component as `icon`, use `null` to hide it, or supply `iconUrl`. The `icon` slot takes precedence over `iconUrl` and `icon`. See [mention presentation](/guide/composer#mention-presentation) for shared composer and message overrides.
 
 ## Messages
 

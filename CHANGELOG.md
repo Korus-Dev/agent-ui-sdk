@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0
+
+- Built on Multi Agent SDK 0.33.0.
+- Mention chips keep the same icons and text colors in drafts and sent messages, even when skill or plugin catalogs supply artwork. Sent chips use a stronger background tint for contrast. Custom mentions default to an @ icon.
+- Use `provideMentionPresentation` to change inline icons and styles across a Vue subtree while keeping the picker and saved prompts intact.
+
 ## 0.34.0
 
 - Built on Multi Agent SDK 0.33.0.

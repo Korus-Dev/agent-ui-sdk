@@ -133,6 +133,14 @@ Pass a `summary` string and an ordered `actions` array of `{ id: string, label: 
 
 `ComposerMenu`, `ComposerMenuList`, `ComposerSendButton`, `ComposerActionMenu`, `ComposerActiveModes`, `ComposerSlashMenu`, `ComposerSkillMenu`, `ComposerPluginMenu`, `ComposerFileMentionMenu`, `ComposerAtMentionMenu`, `ComposerShelf`, `ComposerDrawer`, `ComposerDrawerRow`, `ComposerVoiceButton`, `ComposerVoiceField`, `RichTextEditor`, `MentionChip`, `ContextUsageIndicator`, `UltrafastIcon`.
 
+#### Inline mention presentation
+
+`provideMentionPresentation(resolve: MentionPresentationResolver)` sets the resolver for descendant editors and user messages. `useMentionPresentation()` reads the nearest resolver. Picker rows are independent.
+
+`MentionPresentationContext` supplies `kind` (`skill`, `plugin`, `file` or `custom`), `id` (skill path, plugin ID, file path or custom item ID) and `surface` (`composer` or `message`). Custom mentions also carry the saved `value` and `groupId` (defaults to `custom`).
+
+Return `undefined` for SDK defaults or a `MentionPresentation` with optional `icon: Component | null` and `class: string`. A null icon hides the glyph. The editor resolves presentation when it creates a chip. Use CSS variables for live theme changes. A populated custom `mention` slot takes precedence. [Examples and tokens](/guide/composer#mention-presentation).
+
 #### Dropping custom mentions
 
 The package root exports `COMPOSER_MENTION_DRAG_TYPE` (`application/x-agent-ui-composer-mention`) and `setComposerMentionDragData(transfer: DataTransfer, item: { value: string }): void`. The helper writes only the stable value and leaves other formats and `effectAllowed` untouched.

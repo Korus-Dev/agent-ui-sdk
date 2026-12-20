@@ -87,6 +87,13 @@ export {
 } from './chat/contracts';
 export { defaultChatTranslate, provideChatTranslate, useChatTranslate } from './chat/chat-i18n';
 export { provideToolCallDetails, useToolCallDetails } from './chat/tool-call-details';
+export {
+  provideMentionPresentation,
+  useMentionPresentation,
+  type MentionPresentation,
+  type MentionPresentationContext,
+  type MentionPresentationResolver,
+} from './chat/mention-presentation';
 export { provideToolPresentation, useToolPresentation } from './chat/tool-presentation';
 export type {
   ToolPresentation,

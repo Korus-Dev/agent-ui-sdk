@@ -3,6 +3,8 @@
 import { mount } from '@vue/test-utils';
 import { h } from 'vue';
 import { describe, expect, it } from 'vitest';
+import { provideMentionPresentation } from '../../../src/vue/chat/mention-presentation';
+import ChatRichTextEditor from '../../../src/vue/chat/ChatRichTextEditor.vue';
 import ChatUserText from '../../../src/vue/chat/ChatUserText.vue';
 import { humanizeMentionName, parseUserText } from '../../../src/vue/chat/user-text';
 import { SparklesIcon } from '../../../src/vue/shared/icons/app-icons';
@@ -61,7 +63,8 @@ describe('ChatUserText', () => {
     const plugin = wrapper.get('.chat-user-text__mention--plugin');
     expect(plugin.text()).toBe('Gmail');
     expect(plugin.attributes('title')).toBe('Read and manage Gmail');
-    expect(plugin.get('img').attributes('src')).toBe(gmail.iconUrl);
+    expect(plugin.find('img').exists()).toBe(false);
+    expect(plugin.get('svg').classes()).toContain('tabler-icon-plug-connected');
 
     const skill = wrapper.get('.chat-user-text__mention--skill');
     expect(skill.text()).toBe('Update Bank Balance Sheet');
@@ -189,80 +192,56 @@ describe('ChatUserText', () => {
     expect(wrapper.get('.chat-user-text__mention--skill').text()).toBe('Release Check');
   });
 
-  it('uses a generic icon when a catalog icon cannot load', async () => {
-    const wrapper = mount(ChatUserText, {
-      props: {
-        content: 'Use Gmail', promptContent: [{ type: 'text', text: 'Use ' }, gmailMention],
-        plugins: [gmail],
-      },
-    });
-
-    await wrapper.get('img').trigger('error');
-    expect(wrapper.find('img').exists()).toBe(false);
-    expect(wrapper.get('.chat-user-text__mention--plugin svg').element.tagName).toBe('svg');
+  it('uses the same inline glyphs for saved mentions even when the catalog supplies artwork', () => {
+    const content: PromptMention[] = [
+      bankMention, gmailMention,
+      { type: 'mention', kind: 'file', id: '/a.txt', value: '/a.txt', label: 'a.txt' },
+      { type: 'mention', kind: 'custom', id: '42', groupId: 'tickets', value: 'ticket:42', label: 'Fix' },
+    ];
+    const text = content.map(part => part.label).join('');
+    const catalogs = {
+      skills: [{ ...bankSkill, iconSmall: 'data:image/svg+xml;base64,PHN2Zy8+' }],
+      plugins: [{ ...gmail, iconUrlDark: 'https://example.com/dark.png' }],
+    };
+    const composer = mount(ChatRichTextEditor, { props: { modelValue: text, content, ...catalogs } });
+    const message = mount(ChatUserText, { props: { content: text, promptContent: content, ...catalogs } });
+    for (const wrapper of [composer, message]) {
+      expect(wrapper.findAll('.chat-mention-chip svg').map(icon => icon.classes().find(c => c.startsWith('tabler-icon-'))))
+        .toEqual(['tabler-icon-sparkle-highlight', 'tabler-icon-plug-connected', 'tabler-icon-file-text', 'tabler-icon-at']);
+      expect(wrapper.findAll('img')).toHaveLength(0);
+      wrapper.unmount();
+    }
   });
 
-  it('renders a bounded app-server skill icon data URL', () => {
-    const iconSmall = 'data:image/svg+xml;base64,PHN2Zy8+';
-    const wrapper = mount(ChatUserText, {
-      props: {
-        content: 'Use Update Bank Balance Sheet', promptContent: [{ type: 'text', text: 'Use ' }, bankMention],
-        skills: [{ ...bankSkill, iconSmall }],
+  it('applies one host override to restored drafts and messages without changing mention data', () => {
+    const content: PromptMention[] = [
+      { type: 'mention', kind: 'custom', id: '42', groupId: 'tickets', value: 'ticket:42', label: 'Fix' },
+      gmailMention, bankMention,
+    ];
+    const text = content.map(part => part.label).join('');
+    const ticketIcon = () => h('svg', { 'data-ticket': '' });
+    const wrapper = mount({
+      setup() {
+        provideMentionPresentation(({ kind, groupId, id, value }) => {
+          if (groupId === 'tickets' && value === 'ticket:42') return { icon: ticketIcon, class: 'ticket-chip' };
+          if (kind === 'plugin' && id === gmail.id) return { icon: null };
+        });
+        return () => [
+          h(ChatRichTextEditor, { modelValue: text, content }, { mention: () => [] }),
+          h(ChatUserText, { content: text, promptContent: content }),
+        ];
       },
     });
-
-    const icons = wrapper.findAll('.chat-user-text__mention--skill img');
-    expect(icons).toHaveLength(1);
-    expect(icons[0]!.classes()).toContain('chat-user-text__mention-image--light');
-    expect(icons[0]!.attributes('src')).toBe(iconSmall);
-  });
-
-  it('renders distinct light and dark plugin icons without duplicating identical icons', async () => {
-    const wrapper = mount(ChatUserText, {
-      props: {
-        content: 'Gmail', promptContent: [gmailMention],
-        plugins: [{
-          ...gmail,
-          iconUrl: 'https://files.openai.com/gmail-light.png',
-          iconUrlDark: 'https://files.openai.com/gmail-dark.png',
-        }],
-      },
-    });
-
-    expect(wrapper.findAll('img').map((image) => [image.classes(), image.attributes('src')]))
-      .toStrictEqual([
-        [['chat-user-text__mention-image', 'chat-user-text__mention-image--light'], 'https://files.openai.com/gmail-light.png'],
-        [['chat-user-text__mention-image', 'chat-user-text__mention-image--dark'], 'https://files.openai.com/gmail-dark.png'],
-      ]);
-
-    await wrapper.setProps({ plugins: [{ ...gmail, iconUrlDark: gmail.iconUrl }] });
-    expect(wrapper.findAll('img')).toHaveLength(1);
-    expect(wrapper.get('img').attributes('src')).toBe(gmail.iconUrl);
-  });
-
-  it.each([
-    ['blob:https://example.test/icon', true],
-    ['https://example.test/icon.png', true],
-    ['data:image/avif;base64,YQ==', true],
-    ['data:image/bmp;base64,YQ==', true],
-    ['data:image/gif;base64,YQ==', true],
-    ['data:image/jpeg;base64,YQ==', true],
-    ['data:image/png;base64,YQ==', true],
-    ['data:image/svg+xml;base64,YQ==', true],
-    ['data:image/webp;base64,YQ==', true],
-    ['data:image/x-icon;base64,YQ==', true],
-    ['http://example.test/icon.png', false],
-    ['javascript:alert(1)', false],
-    ['prefix-blob:https://example.test/icon', false],
-    ['prefix-data:image/png;base64,YQ==', false],
-    ['data:image/heic;base64,YQ==', false],
-  ])('accepts only a bounded mention icon URL %s: %s', (iconUrl, accepted) => {
-    const wrapper = mount(ChatUserText, {
-      props: { content: 'Gmail', promptContent: [gmailMention], plugins: [{ ...gmail, iconUrl }] },
-    });
-
-    expect(wrapper.find('img').exists()).toBe(accepted);
-    if (accepted) expect(wrapper.get('img').attributes('src')).toBe(iconUrl);
+    for (const root of [wrapper.get('.chat-rich-text-editor'), wrapper.get('.chat-user-text')]) {
+      const ticket = root.get('[data-agent-ui-mention="custom"]');
+      expect(ticket.get('svg').attributes('data-ticket')).toBe('');
+      expect(ticket.classes()).toContain('ticket-chip');
+      expect(ticket.text()).toBe('Fix');
+      expect(root.get('[data-agent-ui-mention="plugin"]').find('svg').exists()).toBe(false);
+      expect(root.get('[data-agent-ui-mention="skill"] svg').classes()).toContain('tabler-icon-sparkle-highlight');
+    }
+    expect(wrapper.findComponent(ChatRichTextEditor).vm.readContent()).toStrictEqual(content);
+    wrapper.unmount();
   });
 
   it('uses skill-owned title precedence independently from plugins', () => {

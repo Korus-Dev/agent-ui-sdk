@@ -28,6 +28,7 @@ const server = await createServer({
       return `
         import { createApp, h, ref } from 'vue';
         import Composer from ${source('components/Composer.vue')};
+        import { provideMentionPresentation } from ${source('chat/mention-presentation.ts')};
         import MarkdownAnnotations from ${JSON.stringify(path.join(root, 'lab/tests/fixtures/MarkdownAnnotations.vue'))};
         import Message from ${source('components/Message.vue')};
         import MessageEditor from ${source('chat/ChatMessageEditor.vue')};
@@ -41,8 +42,9 @@ const server = await createServer({
         const editing = ref(false);
         const externalContext = ref(false);
         window.contextSteers = [];
-        const skill = {name:'cp',displayName:'Commit-Push',path:'/skills/cp/SKILL.md',enabled:true};
-        const plugin = {id:'computer-use@openai-bundled',name:'computer-use',displayName:'Computer Use',brandColor:'#ff0000',enabled:true};
+        const artwork = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"/>');
+        const skill = {name:'cp',displayName:'Commit-Push',path:'/skills/cp/SKILL.md',iconSmall:artwork,enabled:true};
+        const plugin = {id:'computer-use@openai-bundled',name:'computer-use',displayName:'Computer Use',iconUrl:artwork,brandColor:'#ff0000',enabled:true};
         const groups = [{id:'agents',label:'Agents',items:[{id:'agent-1',value:'agent:1',label:'Alex'}]}];
         window.authoredFixture = {
           clearCatalogs() { catalogs.value = false; },
@@ -55,7 +57,9 @@ const server = await createServer({
           restore() { const {prompt,options}=submitted.value; state.value={text:prompt,content:options?.content,selectionStart:prompt.length,selectionEnd:prompt.length}; },
           read() { return {state:state.value,submitted:submitted.value}; },
         };
-        createApp({setup:()=>()=>h('main',[
+        createApp({setup() {
+          provideMentionPresentation(({ groupId }) => groupId === 'agents' ? { icon:null, class:'contact' } : undefined);
+          return ()=>h('main',[
           h(MarkdownAnnotations),
           h(Composer,{capabilities:{skills:true,steerPrompt:true},disabled:false,isSending:externalContext.value,hasExternalContent:externalContext.value,suggestedPrompt:externalContext.value?'Suggested follow-up':undefined,followUpBehavior:'steer',composerState:state.value,promptHistory:history.value,
             skills:catalogs.value?[skill]:[],plugins:catalogs.value?[plugin]:[],mentionGroups:catalogs.value?groups:[],
@@ -70,7 +74,7 @@ const server = await createServer({
           editing.value?h(MessageEditor,{key:submitted.value.prompt,content:submitted.value.prompt,
             promptContent:submitted.value.options.content,cancelLabel:'Cancel',inputLabel:'Edit submitted prompt',saveLabel:'Resubmit',
             onSave:(prompt,options)=>window.inlineSubmission={prompt,options}}):null,
-        ])}).mount('#app');
+        ])}}).mount('#app');
       `;
     },
   }], server: { port: 0 },
@@ -78,11 +82,19 @@ const server = await createServer({
 let browser;
 const appearance = element => {
   const style = getComputedStyle(element);
-  return Object.fromEntries(['backgroundColor', 'color', 'padding', 'borderRadius', 'fontSize', 'fontWeight', 'lineHeight', 'gap']
+  return Object.fromEntries(['color', 'padding', 'borderRadius', 'fontSize', 'fontWeight', 'lineHeight', 'gap']
     .map(key => [key, style[key]]));
+};
+const chipFill = element => {
+  const context = document.createElement('canvas').getContext('2d');
+  context.fillStyle = getComputedStyle(element).backgroundColor;
+  context.fillRect(0, 0, 1, 1);
+  return [...context.getImageData(0, 0, 1, 1).data];
 };
 const iconAppearance = element => ({
   paths: [...element.querySelectorAll('path')].map(path => path.getAttribute('d')),
+  color: getComputedStyle(element).color,
+  visible: element.getBoundingClientRect().width > 0,
   width: getComputedStyle(element).width, height: getComputedStyle(element).height,
 });
 const textAlignment = element => {
@@ -121,10 +133,12 @@ try {
     await editor.locator('[data-skill-name="cp"]').waitFor();
     const skillPill = editor.locator('[data-skill-name="cp"] .chat-mention-chip');
     const skillStyle = await skillPill.evaluate(appearance);
+    assert.deepEqual(await skillPill.evaluate(chipFill), [249, 251, 255, 255], 'Draft chips use 35% of the light primary container');
     const skillIcon = await skillPill.locator('svg').evaluate(iconAppearance);
     const skillAlignment = await skillPill.evaluate(textAlignment);
     await page.locator('.chat-composer__send').click();
     const messageSkill = page.locator('.chat-user-text__mention--skill');
+    assert.deepEqual(await messageSkill.evaluate(chipFill), [244, 247, 255, 255], 'Sent chips use 70% against the gray bubble');
     assert.deepEqual(await messageSkill.evaluate(appearance), skillStyle, 'Skill pills must match composer styling');
     assert.deepEqual(await messageSkill.locator('svg').evaluate(iconAppearance), skillIcon, 'Skill fallback icons must match');
     const messageSkillAlignment = await messageSkill.evaluate(textAlignment);
@@ -179,11 +193,16 @@ try {
     await page.evaluate(() => window.authoredFixture.reset());
     const composerHeight = () => editor.evaluate(element => element.closest('.chat-composer').getBoundingClientRect().height);
     const singleLineHeight = await composerHeight();
+    await page.addStyleTag({ content: '.contact { --agent-ui-mention-color: #3a6951; --agent-ui-mention-background: #effbeb }' });
     await focusEnd(editor); await editor.pressSequentially('@Al');
     await page.locator('.chat-composer-at-menu__item').filter({ hasText: 'Alex' }).waitFor();
     assert.equal(await composerHeight(), singleLineHeight, 'Typing a single line keeps the empty composer height');
     await editor.press('Enter');
     await editor.locator('[data-mention-value="agent:1"]').waitFor();
+    const contactStyle = await editor.locator('.contact').evaluate(appearance);
+    assert.equal(contactStyle.color, 'rgb(58, 105, 81)');
+    assert.deepEqual(await editor.locator('.contact').evaluate(chipFill), [239, 251, 235, 255]);
+    assert.equal(await editor.locator('.contact svg').count(), 0);
     assert.equal(await composerHeight(), singleLineHeight, 'A mention chip must not increase the single-line composer height');
     await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
     assert.equal(await composerHeight(), singleLineHeight, 'The same mention stays visible at single-line height in dark mode');
@@ -193,6 +212,8 @@ try {
       { type: 'mention', kind: 'custom', id: 'agent-1', value: 'agent:1', label: 'Alex', groupId: 'agents' },
     ]);
     await page.evaluate(() => window.authoredFixture.clearCatalogs());
+    assert.deepEqual(await page.locator('.chat-user-text .contact').evaluate(appearance), contactStyle);
+    assert.deepEqual(await page.locator('.chat-user-text .contact').evaluate(chipFill), [239, 251, 235, 255]);
     assert.equal(await page.locator('.chat-user-text__mention--custom').innerText(), 'Alex');
     await page.evaluate(() => window.authoredFixture.reload());
     assert.equal(await page.locator('.chat-user-text__mention--custom').innerText(), 'Alex', 'Agent links restore pills without authored metadata or catalogs');

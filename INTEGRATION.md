@@ -92,6 +92,10 @@ Hosts that decorate the typed prompt before sending it (for example, appending a
 
 All harnesses use the same neutral session/controller composition. Keep provider lifecycle and protocol handling in Multi Agent SDK or application host adapters. Slots and `focusComposer` remain part of the generic pane.
 
+## Styling mentions
+
+Composer and transcript chips share their defaults. For app-specific icons, call [`provideMentionPresentation`](docs/guide/composer.md#mention-presentation) above the pane. Keep the original catalogs for the picker. Use the `mention` slot only when replacing the whole custom chip.
+
 ## Dragging custom mentions
 
 Pass the same stable value used in `mentionGroups` to `setComposerMentionDragData(event.dataTransfer, { value })` during `dragstart`. Allow copying on the source. The composer resolves the item from its current catalog and uses the existing `mentionSelect` action. See the [composer guide](docs/guide/composer.md#host-mention-groups).

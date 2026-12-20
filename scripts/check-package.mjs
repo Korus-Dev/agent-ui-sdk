@@ -42,6 +42,9 @@ try {
   writeFileSync(path.join(temp, 'consumer.ts'), entries.map(([entry], index) => `import type * as Public${index} from '${specifier(entry)}';`).join('\n') + `
 import { MarkdownPanel, type MarkdownDocumentIdentity, type MarkdownPassageAnchor, type MarkdownAnnotationInput, type MarkdownAnnotation, type MarkdownAnnotationRevealResult, Composer, ConversationPane, type ComposerState } from '${metadata.name}';
 import { toHarnessPromptOptions } from '${metadata.name}/host';
+import { provideMentionPresentation, type MentionPresentationResolver } from '${metadata.name}';
+const mention: MentionPresentationResolver = ({ groupId }) => groupId === 'tickets' ? { icon: null, class: 'ticket-chip' } : undefined;
+provideMentionPresentation(mention);
 const draft: ComposerState = { text: '', selectionStart: 0, selectionEnd: 0 };
 void [draft, Composer, ConversationPane]; toHarnessPromptOptions({ selection: { model: 'catalog-model' } });
 type PaneProps = Parameters<typeof ConversationPane>[0];

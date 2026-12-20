@@ -85,6 +85,13 @@ export function parseUserText(
   return withWebLinks(content, text => parseUserTextTokens(text, plugins, skills, mentionGroups, allowBareMentions));
 }
 
+export function mentionId(token: Extract<UserTextToken, { type: 'plugin-mention' | 'skill-mention' }>, authored = false): string {
+  // Structured parts already carry exact IDs. Only serialized links need decoding.
+  if (token.type === 'skill-mention') return authored ? token.href : skillPathFromHref(token.href)!;
+  const id = token.href.slice('plugin://'.length);
+  return authored ? id : safeDecode(id);
+}
+
 /** Rehydrate serialized selected references without interpreting bare typed triggers. */
 export function recalledPromptContent(
   text: string,
@@ -95,11 +102,11 @@ export function recalledPromptContent(
   return normalizePromptContent(parseUserText(text, plugins, skills, groups, false).map((token): PromptPart => {
     switch (token.type) {
       case 'skill-mention': return {
-        type: 'mention', kind: 'skill', id: skillPathFromHref(token.href)!,
+        type: 'mention', kind: 'skill', id: mentionId(token),
         value: token.skill?.name ?? token.label.slice(1), label: token.displayName,
       };
       case 'plugin-mention': return {
-        type: 'mention', kind: 'plugin', id: safeDecode(token.href.slice('plugin://'.length)),
+        type: 'mention', kind: 'plugin', id: mentionId(token),
         value: token.plugin?.name ?? token.label.slice(1), label: token.displayName,
       };
       case 'custom-mention': return {

@@ -7,6 +7,7 @@ Scoped providers configure behavior for a subtree without changing component pro
 | `provideChatTranslate` | `useChatTranslate` | Translation, with SDK English defaults |
 | `provideToolCallDetails` | `useToolCallDetails` | Raw tool disclosure policy, disabled by default |
 | `provideToolPresentation` | `useToolPresentation` | App-owned tool icons and titles |
+| `provideMentionPresentation` | `useMentionPresentation` | [Inline mention icons and styling](/guide/composer#mention-presentation) |
 | `provideHostCapabilities` | `useHostCapabilities` | Clipboard, attachments, speech and image ports |
 | `customBlocksKey` | `useCustomBlocks` | Components for assistant code fences |
 

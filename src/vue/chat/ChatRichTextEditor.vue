@@ -17,6 +17,7 @@ import type { FileSearchItem, SkillSummary } from './contracts';
 import { normalizePromptContent, promptContentText, slicePromptContent } from '@korus-dev/multi-agent-sdk/prompt';
 import type { PromptPart, PromptMention, PluginSummary } from '@korus-dev/multi-agent-sdk';
 import ChatMentionChip from './ChatMentionChip.vue';
+import { useMentionPresentation } from './mention-presentation';
 import {
   type ComposerMentionGroup,
 } from './composer-mentions-custom';
@@ -61,6 +62,7 @@ const props = withDefaults(defineProps<{
 // Stryker restore all
 
 const slots = useSlots();
+const resolveMention = useMentionPresentation();
 
 // Stryker disable all: Vue compiler macros cannot be wrapped in mutation activation branches.
 const emit = defineEmits<{
@@ -428,28 +430,16 @@ function appendTextNode(parent: Node, value: string): void {
   });
 }
 
-function createChip(dataset: Record<string, string>, properties: {
-  iconUrl?: string;
-  kind: 'file' | 'plugin' | 'skill';
-  name: string;
-}): HTMLElement {
-  const host = document.createElement('span');
-  host.className = 'chat-rich-text-editor__chip-token-host';
-  host.contentEditable = 'false';
-  Object.assign(host.dataset, dataset);
-  host.setAttribute('aria-label', properties.name);
-  render(h(ChatMentionChip, properties), host);
-  return host;
-}
-
 function createMentionChip(part: PromptMention): HTMLElement {
   const dataset: Record<string, string> = part.kind === 'skill' ? { skillName: part.value }
     : part.kind === 'plugin' ? { pluginName: part.value }
       : part.kind === 'file' ? { fileMention: part.id }
         : { mentionValue: part.value, mentionGroup: part.groupId ?? '' };
-  const host = createChip(dataset, {
-    kind: part.kind === 'custom' ? 'plugin' : part.kind, name: part.label,
-  });
+  const host = document.createElement('span');
+  host.className = 'chat-rich-text-editor__chip-token-host';
+  host.contentEditable = 'false';
+  Object.assign(host.dataset, dataset);
+  host.setAttribute('aria-label', part.label);
   host.dataset.promptMention = JSON.stringify(part);
   if (part.kind === 'custom' && slots.mention) {
     const group = props.mentionGroups.find(candidate => candidate.id === part.groupId);
@@ -458,7 +448,16 @@ function createMentionChip(part: PromptMention): HTMLElement {
       group: group ?? { id: part.groupId ?? '', label: part.groupId ?? '', items: [] },
       item: { ...item, id: part.id, value: part.value, label: part.label }, surface: 'composer',
     })), host);
+    // A conditional slot can leave just a comment. Fall back just as UserText does.
+    if (host.firstElementChild || host.textContent) return host;
   }
+  // These chip hosts render outside the Vue tree, so resolve the provider in the editor.
+  const { kind, id, groupId, label } = part;
+  const presentation = resolveMention({
+    kind, id, surface: 'composer',
+    ...(kind === 'custom' && { groupId: groupId ?? kind, value: part.value }),
+  });
+  render(h(ChatMentionChip, { ...presentation, kind, name: label }), host);
   return host;
 }
 

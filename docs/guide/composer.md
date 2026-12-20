@@ -44,7 +44,7 @@ const mentionGroups: ComposerMentionGroup<Ticket>[] = [{
 }];
 ```
 
-Selecting an item calls `actions.mentionSelect(item, group)`. Render custom rows with the pane's `suggestion-item` and `mention` slots; user messages render the same chips with `mentionGroups`.
+Selecting an item calls `actions.mentionSelect(item, group)`. Use the pane's `suggestion-item` slot for a custom picker row. To customize just the chip icon or color, use [mention presentation](#mention-presentation).
 
 To let someone drag a ticket into the composer, add its catalog value during `dragstart`. Use `copyMove` when the same drag can reorder the source list.
 
@@ -59,6 +59,35 @@ function dragTicket(event: DragEvent, ticket: Ticket) {
 ```
 
 The composer inserts the same chip as the @ menu and focuses the caret after it. Use unique values across groups so each drag identifies one item.
+
+### Mention presentation
+
+The composer and transcript share the same chip. Skill, plugin, file and custom mentions use the Tabler glyphs `sparkle-highlight`, `plug-connected`, `file-text` and `at` respectively. Catalog artwork stays separate from inline chips.
+
+To give tickets your own icon, call this once in the parent component's setup. Both drafts and sent messages use it, even before the catalog loads.
+
+```ts
+import { provideMentionPresentation } from '@korus-dev/agent-ui-sdk';
+import TicketIcon from './TicketIcon.vue';
+
+provideMentionPresentation(({ groupId }) =>
+  groupId === 'tickets' ? { icon: TicketIcon, class: 'ticket-chip' } : undefined);
+```
+
+Use an SVG component that inherits `currentColor`. The class is optional. Define it in a global stylesheet so it also reaches the editable chip.
+
+```css
+.ticket-chip {
+  --agent-ui-mention-color: var(--ticket-ink);
+  --agent-ui-mention-background: var(--ticket-fill);
+}
+```
+
+You can also set those tokens on an ancestor for every chip or use `[data-agent-ui-mention="skill"]` for one kind. To replace the entire custom chip, use the `mention` slot.
+
+For native editors alongside a Vue transcript, use the same glyphs and on-primary-container foreground. Mix **35% primary-container** with 65% surface-lowest in sRGB for the composer. Sent messages use **70% primary-container** with 30% surface-lowest to stand out against the bubble. An explicit `--agent-ui-mention-background` overrides either mix.
+
+The web layout uses a 14 px icon, a 13 px label, a 4 px gap, 4 px vertical and 8 px horizontal padding, and a 6 px radius.
 
 ## Keyboard
 
