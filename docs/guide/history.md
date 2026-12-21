@@ -42,7 +42,7 @@ Keep message identities stable across streaming updates. The SDK memoizes the co
 
 ## Images
 
-Image previews are lazy and scoped to the conversation. Bind `readConversationContent` on the client for session images, or `readImagePreview` on host capabilities for opaque references. Pass `{ imagePreviewBudgetBytes }` to `provideHostCapabilities` to bound preview memory with a pool that is cleared when the providing scope is disposed.
+Image previews are lazy and scoped to the conversation. For local sessions, bind `readConversationImage` on the client to fetch each preview in one request. For transports that require chunks, supply only `readConversationContent`. Use `readImagePreview` on host capabilities for opaque references. Pass `{ imagePreviewBudgetBytes }` to `provideHostCapabilities` to bound preview memory with a pool that is cleared when the providing scope is disposed.
 
 Runtime references are not permanent attachment ids. Store durable copies and enforce retention in the application.
 

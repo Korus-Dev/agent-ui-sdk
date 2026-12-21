@@ -50,7 +50,8 @@ The client is your renderer-safe port. Every operation is optional, and an omitt
 | `respondToRequest(response)` | Approvals, questions and tool confirmations |
 | `setPermission(id)` | Changing the permission from the composer menu |
 | `setGoal(objective)`, `clearGoal()` | `/goal` command and the goal shelf |
-| `readConversationContent(input)` | Restored conversation images |
+| `readConversationImage({ contentId })` | Load a session image in one request |
+| `readConversationContent(input)` | Load a session image in chunks when the direct reader is absent |
 | `loadTurnHistory(id)`, `loadOlderHistory()` | History loading |
 | `deleteTurn(id)`, `editTurn(id, content, options?)`, `retryTurn(id)` | Turn mutations |
 

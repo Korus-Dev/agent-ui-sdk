@@ -43,6 +43,7 @@ type SessionConversationClient = {
   setPermission?(id: string): Promise<unknown>;
   setGoal?(objective: string): Promise<unknown>;
   clearGoal?(): Promise<unknown>;
+  readConversationImage?(input: { contentId: string }): Promise<string>;
   readConversationContent?(input): ReturnType<Harness['readConversationContent']>;
   loadTurnHistory?(id: string): Promise<unknown>;
   loadOlderHistory?(): Promise<unknown>;
@@ -240,4 +241,6 @@ Call it in the trusted host, exported from the root and from `/host`. Attachment
 
 ## Conversation images
 
-From `/host`: `conversationImageInput(reference)` parses a `conversation-image:<sessionId>:<contentId>` reference, returning `null` when invalid. `readEmbeddedConversationImage(reference, read)` reads the bounded content chunks and returns an image URL. The session binding uses it for `readImagePreview`.
+For a `conversation-image:<sessionId>:<contentId>` reference, the binding calls `client.readConversationImage({ contentId })` once if provided. The client must authorize the content ID against its bound session and return a base64 raster data URL of at most 24 MiB including the prefix. A failed or invalid response ends the read.
+
+When the method is absent, the binding uses `client.readConversationContent` to fetch bounded chunks. Custom hosts can import `conversationImageInput(reference)` and `readEmbeddedConversationImage(reference, read)` from `/host` to parse a reference and assemble a chunked response.

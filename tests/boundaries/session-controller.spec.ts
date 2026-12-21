@@ -218,7 +218,7 @@ describe('standard session conversation', () => {
     await expect(binding.controller.actions.submit?.('after disposal')).rejects.toThrow('disposed');
   });
 
-  it('renders provider-backed image previews through the scoped reader, without opening provider paths', async () => {
+  it.each(['direct', 'chunked'])('renders provider-backed previews through the %s session reader', async mode => {
     const image = 'data:image/png;base64,cG5n';
     const contentId = 'a'.repeat(64);
     const state = { ...sessionFixture, busy: false, activeTurnId: null, requests: [], messages: [{
@@ -229,15 +229,30 @@ describe('standard session conversation', () => {
       const data = input.offset === 0 ? image.slice(0, 12) : image.slice(12);
       return { data: btoa(data), totalBytes: image.length, nextOffset: input.offset === 0 ? 12 : null };
     });
+    const readConversationImage = vi.fn(async () => image);
     const binding = createSessionConversationController({ state, capabilities: capabilitiesFixture, conversationKey: 'image',
-      client: { sendPrompt: vi.fn(), readConversationContent } });
+      client: { sendPrompt: vi.fn(), readConversationContent, ...(mode === 'direct' && { readConversationImage }) } });
     const pane = mount(ConversationPane, { props: { controller: binding.controller, escapeInterrupt: false, renderStrategy: 'eager' } });
     await flushPromises();
     const attachment = pane.findComponent({ name: 'ChatAttachmentBlock' });
     expect(attachment.exists()).toBe(true);
     expect(attachment.get('img').attributes('src')).toBe(image);
-    expect(readConversationContent.mock.calls).toEqual([[{ contentId, offset: 0 }], [{ contentId, offset: 12 }]]);
+    expect(readConversationImage.mock.calls).toEqual(mode === 'direct' ? [[{ contentId }]] : []);
+    expect(readConversationContent.mock.calls).toEqual(mode === 'direct' ? [] : [[{ contentId, offset: 0 }], [{ contentId, offset: 12 }]]);
     binding.dispose(); pane.unmount();
+  });
+
+  it('rejects invalid direct previews without retrying through another reader', async () => {
+    const readConversationImage = vi.fn(async () => 'file:///private/other.png');
+    const readConversationContent = vi.fn();
+    const binding = createSessionConversationController({ state: sessionFixture, capabilities: capabilitiesFixture, conversationKey: 'image',
+      client: { sendPrompt: vi.fn(), readConversationImage, readConversationContent } });
+    const read = binding.controller.actions.readImagePreview!;
+    await expect(read('conversation-image:bad')).rejects.toThrow('Invalid conversation image reference');
+    await expect(read(`conversation-image:thread:${'a'.repeat(64)}`)).rejects.toThrow('Invalid conversation image data');
+    expect(readConversationImage).toHaveBeenCalledOnce();
+    expect(readConversationContent).not.toHaveBeenCalled();
+    binding.dispose();
   });
 
   it('resolves attachment capabilities only at the trusted prompt boundary and preserves settings', () => {

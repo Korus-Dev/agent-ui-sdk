@@ -1,5 +1,5 @@
 import { shallowRef, watch } from 'vue';
-import { readEmbeddedConversationImage } from '../host/conversation-images';
+import { conversationImageInput, readEmbeddedConversationImage, validateConversationImage } from '../host/conversation-images';
 import type { HarnessCapabilities, Harness, SessionState } from '@korus-dev/multi-agent-sdk';
 import type { ReferenceSendPromptOptions } from '@korus-dev/multi-agent-sdk';
 import { createConversationPaneController, resolveConversationPaneValue as read, type ConversationPaneActions as Actions, type ConversationPaneValueSource as Source } from './conversation-pane-controller';
@@ -18,6 +18,8 @@ export type SessionConversationClient = {
   setPermission?(id: string): Promise<unknown>;
   setGoal?(objective: string): Promise<unknown>;
   clearGoal?(): Promise<unknown>;
+  /** Read one complete raster data URL from the bound session. Takes precedence over chunked reads. */
+  readConversationImage?(input: { contentId: string }): Promise<string>;
   readConversationContent?(input: Parameters<Harness['readConversationContent']>[1]): ReturnType<Harness['readConversationContent']>;
   loadTurnHistory?(id: string): Promise<unknown>;
   loadOlderHistory?(): Promise<unknown>;
@@ -159,6 +161,11 @@ export function createSessionConversationController(options: SessionConversation
     readImagePreview: async reference => {
       requireOpen();
       if (reference.startsWith('conversation-image:')) {
+        if (options.client.readConversationImage) {
+          const input = conversationImageInput(reference);
+          if (!input) throw new Error('Invalid conversation image reference.');
+          return validateConversationImage(await options.client.readConversationImage({ contentId: input.contentId }));
+        }
         const readContent = options.client.readConversationContent;
         if (!readContent) return null;
         return readEmbeddedConversationImage(reference, input => readContent.call(options.client, { contentId: input.contentId, offset: input.offset }));
