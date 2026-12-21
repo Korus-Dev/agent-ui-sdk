@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.36.0
 
+- Built on Multi Agent SDK 0.34.0.
 - Session clients can load image previews in one request with `readConversationImage`. Existing chunked readers continue to work.
 
 ## 0.35.0
