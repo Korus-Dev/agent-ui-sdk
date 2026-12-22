@@ -114,12 +114,31 @@ function closeFullscreen() {
   fullscreenOpen.value = false
 }
 
-async function copyImage() {
-  const blob = await fetch(originalSource.value || props.media.url).then((response) => response.blob())
-  const mimeType = blob.type || props.media.mimeType || 'image/png'
-  await navigator.clipboard.write([
-    new ClipboardItem({ [mimeType]: blob }),
+function copyImage() {
+  // Start the write during the click, even when the original still needs decoding.
+  return navigator.clipboard.write([
+    new ClipboardItem({ 'image/png': clipboardPng(originalSource.value || props.media.url) }),
   ])
+}
+
+async function clipboardPng(source: string): Promise<Blob> {
+  const response = await fetch(source)
+  if (!response.ok) throw new Error('Could not load the image for copying.')
+  const blob = await response.blob()
+  if (blob.type === 'image/png') return blob
+
+  const bitmap = await createImageBitmap(blob)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(png => png ? resolve(png) : reject(new Error('Could not encode the image as PNG.')), 'image/png')
+    })
+  } finally {
+    bitmap.close()
+  }
 }
 
 function toggleDetails() {

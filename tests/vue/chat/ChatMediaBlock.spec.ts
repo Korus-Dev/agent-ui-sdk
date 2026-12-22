@@ -47,24 +47,33 @@ describe('ChatMediaBlock', () => {
     expect(openImage).not.toHaveBeenCalled();
   });
 
-  it('copies the rendered image between fullscreen and download actions', async () => {
+  it.each(['image/png', 'image/jpeg', 'image/webp'])('copies the original %s as a clipboard PNG', async mimeType => {
     vi.useFakeTimers();
-    const blob = new Blob(['png'], { type: 'image/png' });
-    const write = vi.fn(async () => undefined);
-    const fetchImage = vi.fn(async () => ({ blob: async () => blob, ok: true } as Response));
-    const ClipboardItemMock = vi.fn(function ClipboardItem(
-      this: { values: Record<string, Blob> },
-      values: Record<string, Blob>,
-    ) {
-      this.values = values;
+    const blob = new Blob(['original'], { type: mimeType });
+    const png = new Blob(['encoded'], { type: 'image/png' });
+    const bitmap = { width: 1035, height: 612, close: vi.fn() };
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, done) {
+      expect([this.width, this.height]).toEqual([1035, 612]);
+      done(png);
     });
+    class ClipboardItemMock {
+      constructor(readonly values: Record<string, Blob | Promise<Blob>>) {}
+    }
+    let copied: Blob | undefined;
+    const write = vi.fn(async ([item]: ClipboardItemMock[]) => {
+      copied = await item!.values['image/png'];
+    });
+    const fetchImage = vi.fn(async () => ({ blob: async () => blob, ok: true } as Response));
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { write },
     });
     vi.stubGlobal('fetch', fetchImage);
     vi.stubGlobal('ClipboardItem', ClipboardItemMock);
-    const wrapper = mountMedia({ mimeType: 'image/png', url: '/artifacts/generated.png' });
+    const wrapper = mountMedia({ mimeType, url: 'blob:original' });
 
     expect(wrapper.findAll('.chat-media-block__actions [aria-label]')
       .map((action) => action.attributes('aria-label')))
@@ -73,9 +82,13 @@ describe('ChatMediaBlock', () => {
     await wrapper.get('[aria-label="Copy image"]').trigger('click');
     await flushPromises();
 
-    expect(fetchImage).toHaveBeenCalledWith('/artifacts/generated.png');
+    expect(fetchImage).toHaveBeenCalledWith('blob:original');
     expect(write).toHaveBeenCalledOnce();
-    expect(ClipboardItemMock).toHaveBeenCalledWith({ 'image/png': blob });
+    expect(copied).toBe(mimeType === 'image/png' ? blob : png);
+    if (mimeType !== 'image/png') {
+      expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
+      expect(bitmap.close).toHaveBeenCalledOnce();
+    }
     expect(wrapper.find('[aria-label="Image copied"] .tabler-icon-check').exists()).toBe(true);
 
     vi.advanceTimersByTime(1_499);
