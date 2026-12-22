@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.36.1
 
+- Built on Multi Agent SDK 0.34.0.
 - Copying a viewed image now works for JPEG and WebP files and preserves the original resolution.
 
 ## 0.36.0
