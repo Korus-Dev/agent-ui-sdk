@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.37.0
 
+- Built on Multi Agent SDK 0.35.0.
 - Agents can operate mounted browser panes in the background without focusing the host window. Background clicks use DOM events, and screenshot requests time out after three seconds.
 - Browser typing updates controlled form fields. A targeted DOM read can verify the current value of a non-sensitive control.
 
