@@ -107,11 +107,15 @@ The renderer passes only a guest id; it never receives the guest `WebContents`. 
 | `call-tool` | `id` from the list and an `input` object | Origin, tool name and output after host approval |
 | `dom` | `selector?` | URL, title and a description of the element (text, bounded HTML, rectangle) |
 | `click` | One CSS `selector` that matches exactly one element, or both `x` and `y` in viewport CSS pixels | Clicks are serialized per page |
-| `type` | `selector`, `text`, `clear?` | Types into an editable element |
+| `type` | `selector`, `text`, `clear?` | Replaces the value of one editable form control, or appends with `clear: false` |
 | `scroll` | `selector?`, `deltaY?` | Scrolls the page or an element |
 | `screenshot` | none | `{ mimeType: 'image/png', data: base64 }` |
 | `console` | `limit?` | Recent console messages |
 | `viewport` | `preset` or `width` and `height` | Resizes the viewport; resolves when the renderer applies it |
+
+Keep the guest mounted with a usable viewport for background work. A visible pane in the focused window receives Chromium mouse input. In a hidden pane or an unfocused window, `click` hit-tests the guest and dispatches one untrusted DOM click without focusing the host. This cannot drive embedded frames or actions that require trusted input. Verify the page state before retrying. Screenshot requests fail on empty captures or after three seconds if the guest cannot paint. Resizing requires a visible pane.
+
+After `type`, use `dom` with the same unique selector to check the resulting value. The `typed` count reports the input length. The page may transform or reject the edit.
 
 Viewport presets are `fit`, `responsive`, `phone` (390×844), `tablet` (768×1024) and `desktop` (1280×800), or a custom size between 240–2000 by 320–2000 CSS pixels. `parseBrowserViewport` validates input.
 

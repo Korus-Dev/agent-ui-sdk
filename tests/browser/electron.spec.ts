@@ -600,9 +600,90 @@ describe('browser pane helpers', () => {
     await expect(pane.reload('agent-one', 'primary')).rejects.toThrow('not open');
   });
 
+  it('drops a background click when the guest is replaced during hit testing', async () => {
+    const host = { webContents: {}, isFocused: () => false };
+    const guest = electronMocks.createGuest(host, 40);
+    const next = electronMocks.createGuest(host, 41);
+    const pane = new BrowserPane({ onAnnotation: vi.fn() });
+    await pane.open(host as never, 'one', 'primary', '', '', 40);
+    pane.setVisible('one', 'primary', false);
+    guest.executeJavaScript.mockImplementationOnce(async () => {
+      await pane.open(host as never, 'one', 'primary', '', '', 41);
+      return { x: 10, y: 10 };
+    });
+    await expect(pane.execute('one', 'primary', 'click', { x: 10, y: 10 })).rejects.toThrow(/guest changed/i);
+    expect(guest.debugger.sendCommand).not.toHaveBeenCalled();
+    expect(next.debugger.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('bounds a stalled background capture and rejects an empty frame', async () => {
+    const host = { webContents: {} };
+    const guest = electronMocks.createGuest(host, 40);
+    const pane = new BrowserPane({ onAnnotation: vi.fn() });
+    await pane.open(host as never, 'one', 'primary', '', '', 40);
+    pane.setVisible('one', 'primary', false);
+    const image = { isEmpty: () => false, toPNG: () => Buffer.from('frame') };
+    guest.capturePage.mockResolvedValueOnce(image).mockResolvedValueOnce({ isEmpty: () => true });
+    await expect(pane.execute('one', 'primary', 'screenshot', {})).resolves.toEqual({
+      mimeType: 'image/png', data: image.toPNG().toString('base64'),
+    });
+    await expect(pane.execute('one', 'primary', 'screenshot', {})).rejects.toThrow(/empty/);
+    vi.useFakeTimers();
+    try {
+      guest.capturePage.mockReturnValueOnce(new Promise(() => {}));
+      const timeout = expect(pane.execute('one', 'primary', 'screenshot', {})).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(3000);
+      await timeout;
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('updates controlled fields without focus and limits live values to explicitly targeted safe controls', async () => {
+    const host = { webContents: {} };
+    const guest = electronMocks.createGuest(host, 40);
+    const pane = new BrowserPane({ onAnnotation: vi.fn() });
+    await pane.open(host as never, 'one', 'primary', '', '', 40);
+    pane.setVisible('one', 'primary', false);
+    guest.executeJavaScript.mockImplementation(async (script: string) => globalThis.eval(script));
+    const execute = (command: string, args: Record<string, unknown>) => pane.execute('one', 'primary', command, args);
+    document.body.innerHTML = '<button>Keep focus</button><input id="name" value="old"><textarea></textarea>'
+      + '<input type="password"><input autocomplete="one-time-code"><input name="apiKey"><input autocomplete="cc-number">'
+      + '<span id="hint">API key</span><input aria-labelledby="hint"><input name="pinCode"><input type="hidden">';
+    try {
+      const field = document.querySelector('input')!;
+      const button = document.querySelector('button')!;
+      button.focus();
+      // A controlled input tracks assignments through an instance setter.
+      const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
+      let tracked = field.value;
+      let saved = '';
+      Object.defineProperty(field, 'value', {
+        get: native.get, set(value) { tracked = value; native.set!.call(this, value); },
+      });
+      field.addEventListener('input', () => { if (field.value !== tracked) saved = field.value; });
+      await execute('type', { selector: '#name', text: 'Ada' });
+      await execute('type', { selector: '#name', text: ' Lovelace', clear: false });
+      expect(saved).toBe('Ada Lovelace');
+      expect(document.activeElement).toBe(button);
+      await expect(execute('dom', { selector: '#name' })).resolves.toMatchObject({ element: { value: saved } });
+      await execute('type', { selector: 'textarea', text: 'draft' });
+      await expect(execute('dom', { selector: 'textarea' })).resolves.toMatchObject({ element: { value: 'draft' } });
+      await expect(execute('type', { selector: 'input', text: 'oops' })).rejects.toThrow(/one element/);
+      for (const selector of [
+        '[type=password]', '[autocomplete=one-time-code]', '[name=apiKey]', '[autocomplete=cc-number]',
+        '[aria-labelledby=hint]', '[name=pinCode]', '[type=hidden]',
+      ]) {
+        document.querySelector<HTMLInputElement>(selector)!.setAttribute('value', 'sensitive');
+        expect(JSON.stringify(await execute('dom', { selector }))).not.toContain('sensitive');
+      }
+      for (const args of [{}, { selector: 'input' }]) {
+        expect(JSON.stringify(await execute('dom', args))).not.toMatch(/sensitive|Ada Lovelace/);
+      }
+    } finally { document.body.innerHTML = ''; }
+  });
+
   it('executes browser commands against the guest DOM with input events and error propagation', async () => {
     const focusWindow = vi.fn();
-    const window = { webContents: {}, focus: focusWindow, isFocused: () => focusWindow.mock.calls.length > 0 };
+    const window = { webContents: {}, focus: focusWindow, isFocused: vi.fn(() => true) };
     const guest = electronMocks.createGuest(window, 41);
     const pane = new BrowserPane({ onAnnotation: vi.fn() });
     await pane.open(window as never, 'agent-one', 'primary', '', '', 41);
@@ -626,7 +707,7 @@ describe('browser pane helpers', () => {
       });
       await pane.execute('agent-one', 'primary', 'click', { selector: '#save' });
       expect(click).not.toHaveBeenCalled();
-      expect(guest.focus).toHaveBeenCalled();
+      expect(guest.focus).not.toHaveBeenCalled();
       expect(guest.debugger.sendCommand.mock.calls.map(([method, event]) => ({ method, event }))).toStrictEqual([
         { method: 'Input.dispatchMouseEvent', event: { type: 'mouseMoved', x: 60, y: 30 } },
         { method: 'Input.dispatchMouseEvent', event: { type: 'mousePressed', x: 60, y: 30, button: 'left', clickCount: 1 } },
@@ -635,8 +716,8 @@ describe('browser pane helpers', () => {
       guest.getZoomFactor.mockReturnValue(1.25);
       await pane.execute('agent-one', 'primary', 'click', { x: 40, y: 20 });
       expect(guest.debugger.sendCommand).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 40, y: 20, button: 'left', clickCount: 1 });
-      expect(guest.focus).toHaveBeenCalledOnce();
-      expect(focusWindow).toHaveBeenCalledOnce();
+      expect(guest.focus).not.toHaveBeenCalled();
+      expect(focusWindow).not.toHaveBeenCalled();
       const deliveries = guest.debugger.sendCommand.mock.calls.length;
       for (const invalid of [{}, { x: 10 }, { x: -1, y: 0 }, { x: 99999, y: 0 }, { selector: '#save', x: 1, y: 2 }])
         await expect(pane.execute('agent-one', 'primary', 'click', invalid)).rejects.toThrow();
@@ -648,6 +729,22 @@ describe('browser pane helpers', () => {
       guest.debugger.isAttached.mockReturnValue(true);
       await pane.execute('agent-one', 'primary', 'click', { x: 30, y: 20 });
       expect(guest.debugger.detach).toHaveBeenCalledTimes(3);
+      const beforeBackground = guest.debugger.sendCommand.mock.calls.length;
+      pane.setVisible('agent-one', 'primary', false);
+      input.focus();
+      await pane.execute('agent-one', 'primary', 'click', { selector: '#save' });
+      expect(click).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ isTrusted: false, clientX: 60, clientY: 30 }));
+      pane.setVisible('agent-one', 'primary', true);
+      window.isFocused.mockReturnValue(false);
+      await pane.execute('agent-one', 'primary', 'click', { x: 30, y: 20 });
+      expect(click).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(input);
+      expect(guest.debugger.sendCommand).toHaveBeenCalledTimes(beforeBackground);
+      button.disabled = true;
+      await expect(pane.execute('agent-one', 'primary', 'click', { selector: '#save' })).rejects.toThrow(/disabled/);
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => input });
+      await expect(pane.execute('agent-one', 'primary', 'click', { selector: '#save' })).rejects.toThrow(/covered/);
+      expect(click).toHaveBeenCalledTimes(2);
       await pane.execute('agent-one', 'primary', 'type', { selector: '#name', text: 'new' });
       await pane.execute('agent-one', 'primary', 'type', { selector: '#name', text: ' value', clear: false });
       expect(input.value).toBe('new value');

@@ -181,3 +181,5 @@ type BrowserPaneOptions = {
 `WebMcpToolRequest` contains `ownerId`, `browserId`, `origin` and `name` (strings), `input` (an object) and `signal` (an AbortSignal for the document lifetime).
 
 `execute` commands: `list-tools`, `call-tool`, `dom`, `click`, `type`, `scroll`, `screenshot`, `console` and `viewport`. See [Driving the browser from an agent](/guide/browser#driving-the-browser-from-an-agent).
+
+For `dom`, a selector matching exactly one visible text-like input, textarea or select can return `element.value` as a string of up to 4,000 characters. An empty string means the control is empty. The property is omitted for untargeted or ambiguous reads, passwords, masked inputs and controls identified as sensitive by their metadata or labels. Treat all returned page content as untrusted. A site may display private information elsewhere on the page.

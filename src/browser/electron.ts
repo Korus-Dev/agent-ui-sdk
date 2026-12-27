@@ -389,34 +389,52 @@ export class BrowserPane {
       .map((pane) => this.close(pane.ownerId, pane.browserId)));
   }
 
+  private assertCurrentGuest(pane: HostedBrowserPane): void {
+    if (this.panes.get(browserPaneKey(pane.ownerId, pane.browserId)) !== pane
+      || pane.webContents.isDestroyed() || pane.webContents.hostWebContents !== pane.browserWindow.webContents) {
+      throw new Error('Browser guest changed.');
+    }
+  }
+
   private async click(pane: HostedBrowserPane, input: Record<string, unknown>): Promise<unknown> {
-    if (!pane.visible) throw new Error('Open this Browser pane before clicking.');
+    this.assertCurrentGuest(pane);
+    if (!pane.visible && !pane.navigationEnabled) throw new Error('Open this Browser pane before clicking.');
     const selector = typeof input.selector === 'string' ? input.selector.trim() : undefined;
     const selectorOnly = Boolean(selector) && input.x === undefined && input.y === undefined;
     const pointOnly = input.selector === undefined && typeof input.x === 'number' && Number.isFinite(input.x)
       && typeof input.y === 'number' && Number.isFinite(input.y) && input.x >= 0 && input.y >= 0;
     if (!selectorOnly && !pointOnly) throw new Error('Provide either one CSS selector or both x and y in viewport CSS pixels.');
     const target = selectorOnly ? { selector } : { x: input.x, y: input.y };
+    const background = !pane.visible || !pane.browserWindow.isFocused();
     const point = await pane.webContents.executeJavaScript(`(() => {
       const input = ${JSON.stringify(target)};
-      let x = input.x, y = input.y;
+      let x = input.x, y = input.y, element;
       if (input.selector) {
         const matches = document.querySelectorAll(input.selector);
         if (!matches.length) throw new Error('No element matches selector: ' + input.selector);
         if (matches.length !== 1) throw new Error('The selector must match exactly one element.');
-        const element = matches[0];
+        element = matches[0];
         element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         const rect = element.getBoundingClientRect();
         if (!rect.width || !rect.height || getComputedStyle(element).visibility === 'hidden') throw new Error('The element is not visible.');
         x = rect.left + rect.width / 2; y = rect.top + rect.height / 2;
-        const hit = document.elementFromPoint(x, y);
-        if (hit !== element && !element.contains(hit)) throw new Error('The element is covered.');
       }
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) throw new Error('Click coordinates are outside the browser viewport.');
-      return { x, y, width: innerWidth, height: innerHeight };
+      const hit = document.elementFromPoint(x, y);
+      if (element && hit !== element && !element.contains(hit)) throw new Error('The element is covered.');
+      if (${background}) {
+        // Chromium mouse presses transfer keyboard focus to the embedding webview.
+        if (!hit || hit.matches('iframe, frame, object, embed')) throw new Error('Background click requires a page element.');
+        if (hit.closest(':disabled, [inert], [aria-disabled="true"]')) throw new Error('The element is disabled.');
+        hit.dispatchEvent(new MouseEvent('click', {
+          bubbles: true, cancelable: true, composed: true, detail: 1, clientX: x, clientY: y,
+        }));
+      }
+      return { x, y };
     })()`);
-    if (!pane.browserWindow.isFocused()) pane.browserWindow.focus();
-    if (!pane.webContents.isFocused()) pane.webContents.focus();
+    this.assertCurrentGuest(pane);
+    const result = { clicked: selectorOnly ? selector : target };
+    if (background) return result;
     // Chromium routes viewport CSS coordinates into out-of-process extension
     // frames. Electron's sendInputEvent can instead hit the page behind them.
     const debugger_ = pane.webContents.debugger;
@@ -424,16 +442,19 @@ export class BrowserPane {
     if (attachedHere) debugger_.attach('1.3');
     try {
       await debugger_.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+      this.assertCurrentGuest(pane);
+      if (!pane.visible || !pane.browserWindow.isFocused()) throw new Error('Browser focus changed before clicking.');
       await debugger_.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
       await debugger_.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
     } finally {
       if (attachedHere && debugger_.isAttached()) debugger_.detach();
     }
-    return { clicked: selectorOnly ? selector : target };
+    return result;
   }
 
   async execute(ownerId: string, browserId: string, command: string, arguments_: Record<string, unknown>): Promise<unknown> {
     const pane = this.requirePane(ownerId, browserId);
+    this.assertCurrentGuest(pane);
     const webContents = pane.webContents;
     if (command === 'list-tools' || command === 'call-tool') {
       if (!pane.navigationEnabled) throw new Error('Page tools require a browser pane.');
@@ -467,21 +488,84 @@ export class BrowserPane {
       });
     }
     if (command === 'screenshot') {
-      const image = await webContents.capturePage();
-      return { mimeType: 'image/png', data: image.toPNG().toString('base64') };
+      // A guest can stop painting even after capture starts, for example on a tab switch.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const image = await Promise.race([
+          webContents.capturePage(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Timed out capturing the browser screenshot.')), 3000);
+          }),
+        ]);
+        this.assertCurrentGuest(pane);
+        if (image.isEmpty()) throw new Error('The browser screenshot is empty.');
+        return { mimeType: 'image/png', data: image.toPNG().toString('base64') };
+      } finally {
+        clearTimeout(timer);
+      }
     }
     if (command === 'console') return { messages: pane.consoleMessages.slice(-(typeof arguments_.limit === 'number' ? arguments_.limit : 50)) };
     const selector = typeof arguments_.selector === 'string' ? arguments_.selector : undefined;
     const payload = JSON.stringify({ command, selector, text: typeof arguments_.text === 'string' ? arguments_.text : '', clear: arguments_.clear !== false, deltaY: typeof arguments_.deltaY === 'number' ? arguments_.deltaY : 500 });
-    return webContents.executeJavaScript(`(() => {
-      const input = ${payload}; const root = input.selector ? document.querySelector(input.selector) : document.body;
+    return webContents.executeJavaScript(String.raw`(() => {
+      const input = ${payload};
+      const matches = input.selector ? document.querySelectorAll(input.selector) : null;
+      const root = matches ? matches[0] : document.body;
       if (!root) throw new Error('No element matches selector: ' + input.selector);
-      const describe = (element) => { const rect = element.getBoundingClientRect(); return { tag: element.tagName.toLowerCase(), text: (element.innerText || element.getAttribute('aria-label') || element.textContent || '').trim().slice(0, 4000), html: element.outerHTML.slice(0, 12000), rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } }; };
-      if (input.command === 'dom') return { url: location.href, title: document.title, selector: input.selector || 'body', element: describe(root) };
-      if (input.command === 'type') { if (!('value' in root)) throw new Error('Selected element is not editable.'); root.focus(); if (input.clear) root.value = ''; root.value += input.text; root.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: input.text })); root.dispatchEvent(new Event('change', { bubbles: true })); return { typed: input.text.length, selector: input.selector }; }
+      if (input.command === 'dom') {
+        const rect = root.getBoundingClientRect();
+        // Controlled forms can mirror the live value into the markup. Redact an inert copy.
+        const fields = 'input[value]:not([type=button], [type=reset], [type=submit]), textarea';
+        let snapshot = root;
+        if (root.matches(fields) || root.querySelector(fields)) {
+          snapshot = document.implementation.createHTMLDocument().importNode(root, true);
+          for (const field of [snapshot, ...snapshot.querySelectorAll(fields)]) {
+            if (field.matches(fields)) field.removeAttribute('value');
+            if (field.matches('textarea')) field.textContent = '';
+          }
+        }
+        const element = {
+          tag: root.tagName.toLowerCase(),
+          text: (root.innerText || root.getAttribute('aria-label') || snapshot.textContent || '').trim().slice(0, 4000),
+          html: snapshot.outerHTML.slice(0, 12000),
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        };
+        if (matches?.length === 1 && canReadValue(root)) element.value = root.value.slice(0, 4000);
+        return { url: location.href, title: document.title, selector: input.selector || 'body', element };
+      }
+      function canReadValue(field) {
+        if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement ||
+          (field instanceof HTMLInputElement && ['text', 'search', 'email', 'tel', 'url', 'number'].includes(field.type)))) return false;
+        if (field.closest('[hidden], [aria-hidden="true"]') || field.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) return false;
+        const mask = getComputedStyle(field).webkitTextSecurity;
+        if (mask && mask !== 'none') return false;
+        if (/(?:^|\s)(?:cc-|transaction-|one-time-code|webauthn)/i.test(field.autocomplete)) return false;
+        const labels = (field.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent);
+        const hints = [field.id, field.name, field.placeholder, field.getAttribute('autocomplete'),
+          field.getAttribute('aria-label'), ...labels, ...Array.from(field.labels || [], label => label.textContent)]
+          .join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+        if (/(^|[^a-z])pin([^a-z]|$)/.test(hints)) return false;
+        const compact = hints.replace(/[^a-z0-9]/g, '');
+        return !/password|passcode|passphrase|pwd|secret|token|apikey|privatekey|accesskey|credential|webauthn/.test(compact)
+          && !/onetime|otp|verificationcode|securitycode|authcode|2fa|mfa|pincode|ccnumber|ccexp|cccsc|card|cvv|cvc|iban|ssn|socialsecurity/.test(compact);
+      }
+      if (input.command === 'type') {
+        if (matches?.length !== 1) throw new Error('The selector must match exactly one element.');
+        const prototype = root instanceof HTMLInputElement ? HTMLInputElement.prototype
+          : root instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+          : root instanceof HTMLSelectElement ? HTMLSelectElement.prototype : null;
+        if (!prototype || root.matches(':disabled') || root.readOnly || /^(hidden|file|checkbox|radio|submit|reset|button|image)$/.test(root.type))
+          throw new Error('Selected element is not editable.');
+        // Use the native setter so controlled inputs observe the edit through the input event.
+        const value = Object.getOwnPropertyDescriptor(prototype, 'value');
+        value.set.call(root, (input.clear ? '' : value.get.call(root)) + input.text);
+        root.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: input.text }));
+        root.dispatchEvent(new Event('change', { bubbles: true }));
+        return { typed: input.text.length, selector: input.selector };
+      }
       if (input.command === 'scroll') { (input.selector ? root : window).scrollBy({ top: input.deltaY, behavior: 'instant' }); return { scrolled: input.deltaY, selector: input.selector || 'window' }; }
       throw new Error('Unsupported browser command.');
-    })()`, true);
+    })()`);
   }
 
   async viewportApplied(ownerId: string, browserId: string, requestId: string, error?: string): Promise<void> {
