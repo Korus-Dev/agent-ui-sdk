@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.38.0
 
+- Built on Multi Agent SDK 0.35.0.
 - Right-click a web link in a conversation or Markdown document to open or copy it. Apps can add their own in-app browser action with `provideLinkMenu`.
 - Reuse the same menu rows, context menus, button menus and choice chips across your application.
 
