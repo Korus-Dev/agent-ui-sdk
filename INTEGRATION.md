@@ -111,3 +111,7 @@ Microphone capture, audio worklets, transcription adapters, native speech bindin
 ## Markdown selection annotations
 
 MarkdownPanel optionally accepts annotationDocument { id, revision }, annotatable and saved annotations. The app must version exact source content, assign/persist opaque annotation IDs and own composer dispatch. To share a composer review list, assign `number` before filtering annotations by document and handle `@edit-annotation` by ID. After reopening the source, await `revealAnnotation(id)` to focus the exact passage or pass `{ edit: true }` to use the built-in popup. Handle missing/ambiguous/changed with retained captured feedback; the SDK does not rebase anchors or navigate files. See docs/api/documents.md for exported types, text offsets and limitations. Existing consumers without annotation options retain their behavior.
+
+## Web links and menus
+
+`ConversationPane`, `MessageList` and `MarkdownPanel` handle web-link context menus. Provide `provideLinkMenu({ openInApp })` in each owning view to open a workspace tab. Keep file actions in the application. Import `AppMenu`, `AppContextMenu`, `AppMenuButton`, `AppMenuChip` and `AppMenuItem` from the package root. See [menus](docs/api/vue.md#menus).

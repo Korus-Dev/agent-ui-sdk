@@ -8,6 +8,7 @@ Scoped providers configure behavior for a subtree without changing component pro
 | `provideToolCallDetails` | `useToolCallDetails` | Raw tool disclosure policy, disabled by default |
 | `provideToolPresentation` | `useToolPresentation` | App-owned tool icons and titles |
 | `provideMentionPresentation` | `useMentionPresentation` | [Inline mention icons and styling](/guide/composer#mention-presentation) |
+| `provideLinkMenu` | Conversation and Markdown links | [Web link menus](#web-link-menus) |
 | `provideHostCapabilities` | `useHostCapabilities` | Clipboard, attachments, speech and image ports |
 | `customBlocksKey` | `useCustomBlocks` | Components for assistant code fences |
 
@@ -109,3 +110,18 @@ Register Vue components for assistant code fences by language. See [custom block
 ```ts
 app.provide(customBlocksKey, { chart: ChartBlock });
 ```
+
+## Web link menus
+
+Right-clicking HTTP and HTTPS links offers external navigation and copying through the available host capabilities or browser APIs. To add an in-app action, register a callback above the conversation or document. The application chooses which tab receives the URL.
+
+```ts
+import { provideLinkMenu } from '@korus-dev/agent-ui-sdk';
+
+provideLinkMenu({
+  openInApp: href => workspace.openBrowserTab(href),
+  labels: { inApp: 'Open in workspace' },
+});
+```
+
+All fields in `LinkMenuOptions` are optional. Both `openInApp` and `openExternal` receive the original URL and return `void` or `Promise<void>`. Override individual labels with `title`, `inApp`, `external` and `copy`. Supply `onError(error)` to show failures in your own UI. Pass `false` to `provideLinkMenu` to leave context menus to the host. Normal clicks, file links and page anchors keep their existing behavior.

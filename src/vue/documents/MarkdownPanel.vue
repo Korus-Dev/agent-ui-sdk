@@ -65,6 +65,7 @@
         @mousemove="hoveredComment = passageAt($event)?.annotation.comment"
         @mouseleave="hoveredComment = undefined"
         @mousedown="cancelPassageClick"
+        @contextmenu="openLinkMenu"
         @click="activateContent"
         @auxclick="activateContent"
         v-html="renderedMarkdown"
@@ -110,10 +111,13 @@
       @submit="submitAnnotation"
       @cancel="dismissAnnotation"
     />
+    <AppContextMenu v-if="linkMenu" v-bind="linkMenu" />
   </article>
 </template>
 
 <script setup lang="ts">
+import AppContextMenu from '../shared/menu/AppContextMenu.vue';
+import { useLinkMenu } from '../shared/menu/link-menu';
 import { renderMarkdown } from '../chat/message-markdown';
 import { renderMermaidSVG } from 'beautiful-mermaid';
 import { nextTick, computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
@@ -126,6 +130,7 @@ import { captureMarkdownPassage, resolveMarkdownPassage, type MarkdownAnnotation
 import { currentSelectionRange, useAnnotationHighlight } from './use-annotation-highlight';
 import { sanitizeSvg } from './visualization-svg';
 
+const { linkMenu, openLinkMenu } = useLinkMenu();
 const props = withDefaults(defineProps<{
   translate?: BrowserTranslator;
   content: string;

@@ -125,6 +125,19 @@ With a `controller`, the matching action runs instead of the event for the actio
 | `ScrollToBottom` | Floating scroll button |
 | `WorkbenchLayout` | Header, body and footer layout |
 
+### Menus
+
+All four components accept `ariaLabel: string` and `items: AppMenuItem[]` and emit `select(id: string)`. The item union supports `action`, `checkbox`, `radio`, `submenu`, `info` and `separator`. Use stable IDs and update `checked` in the host after selection.
+
+| Component | Behavior |
+| --- | --- |
+| `AppMenu` | Renders the list. An action can include a `secondaryAction` with its own ID, label and icon. A checkbox can use `accessory: 'switch'`. |
+| `AppContextMenu` | Mount with viewport coordinates `x` and `y`. Teleports to the body and emits `close` on outside click or Escape. Unmount on either `close` or `select`. |
+| `AppMenuButton` | Use `#trigger="{ attrs, open }"` and bind `attrs` to the trigger. Supports `v-model:open`, `#before`, `heading`, `message`, `messageTone`, `width`, `maxHeight`, `placement`, `block`, `teleported` and `persistent`. The last two default to true. |
+| `AppMenuChip` | Renders a compact choice button. Pass the current `label` and optionally `triggerLabel`, `placement` and `width`. |
+
+Buttons, chips and switch rows use [Element Plus](/guide/installation#optional-peers). The web-link menu works directly in `ConversationPane`, `MessageList` and `MarkdownPanel`. Configure it with [provideLinkMenu](/guide/vue-providers#web-link-menus).
+
 ### ApprovalCard
 
 Pass a `summary` string and an ordered `actions` array of `{ id: string, label: string, primary?: boolean }`. The `decide` event emits the selected ID. Optional props are `description` and `details` (strings) and `disabled` (boolean). Use the `details` slot for formatted content. The application handles the decision and dismisses the card.

@@ -42,6 +42,10 @@ try {
   writeFileSync(path.join(temp, 'consumer.ts'), entries.map(([entry], index) => `import type * as Public${index} from '${specifier(entry)}';`).join('\n') + `
 import { MarkdownPanel, type MarkdownDocumentIdentity, type MarkdownPassageAnchor, type MarkdownAnnotationInput, type MarkdownAnnotation, type MarkdownAnnotationRevealResult, Composer, ConversationPane, type ComposerState } from '${metadata.name}';
 import { toHarnessPromptOptions } from '${metadata.name}/host';
+import { AppMenu, AppMenuButton, AppMenuChip, AppContextMenu, provideLinkMenu, type AppMenuItem } from '${metadata.name}';
+const choices: AppMenuItem[] = [{ id: 'one', type: 'action', label: 'One' }];
+provideLinkMenu({ openInApp: href => { void href; } });
+void [AppMenu, AppMenuButton, AppMenuChip, AppContextMenu, choices];
 import { provideMentionPresentation, type MentionPresentationResolver } from '${metadata.name}';
 const mention: MentionPresentationResolver = ({ groupId }) => groupId === 'tickets' ? { icon: null, class: 'ticket-chip' } : undefined;
 provideMentionPresentation(mention);

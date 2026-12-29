@@ -1,3 +1,9 @@
+export { default as AppMenu } from './shared/menu/AppMenu.vue';
+export { default as AppMenuButton } from './shared/menu/AppMenuButton.vue';
+export { default as AppMenuChip } from './shared/menu/AppMenuChip.vue';
+export { default as AppContextMenu } from './shared/menu/AppContextMenu.vue';
+export type * from './shared/menu/app-menu';
+export { provideLinkMenu, type LinkMenuOptions } from './shared/menu/link-menu';
 export { default as ModelPicker } from './components/ModelPicker.vue';
 export { default as HarnessModelSelector, type HarnessChoice } from './components/HarnessModelSelector.vue';
 export type { ModelSelection } from './model-selection';

@@ -6,6 +6,7 @@
     <div
       ref="scrollElement"
       class="agent-ui-message-list__viewport message-list"
+      @contextmenu="openLinkMenu"
       @click.capture="handleViewportClick"
       @pointerdown="handleSelectionPointerDown"
       @scroll="handleScroll"
@@ -95,10 +96,13 @@
       :label="scrollToBottomLabel"
       @click="scrollToBottom"
     />
+    <AppContextMenu v-if="linkMenu" v-bind="linkMenu" />
   </div>
 </template>
 
 <script setup lang="ts">
+import AppContextMenu from '../shared/menu/AppContextMenu.vue';
+import { useLinkMenu } from '../shared/menu/link-menu';
 import { questionPayload } from '../chat/conversation-request';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { touchedMessageActionsKey } from '../chat/message-action-state'
@@ -121,6 +125,7 @@ import ScrollToBottom from './ScrollToBottom.vue'
 import type { ComposerMentionGroup, ComposerMentionItem } from '../chat/composer-mentions-custom'
 
 // Stryker disable all: Vue compiler macros cannot be wrapped in mutation activation branches.
+const { linkMenu, openLinkMenu } = useLinkMenu();
 const props = withDefaults(defineProps<{
   actionsDisabled?: boolean
   activeTurnId?: string | null

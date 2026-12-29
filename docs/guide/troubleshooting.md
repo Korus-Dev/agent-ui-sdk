@@ -59,7 +59,7 @@ Use `moduleResolution: "Bundler"` with `module: "ESNext"`. The package uses an e
 
 ## Element Plus component not found
 
-Only the browser panel (`/browser-ui`) uses Element Plus. The conversation pane, composer and document panels do not need it. Install `element-plus` (2.13 or later) when you use the browser panel.
+Install `element-plus` (2.13 or later) for the browser panel, menu buttons, menu chips and switch-style rows. The default web-link context menu works without Element Plus.
 
 ## Everything works in the lab but not in my app
 

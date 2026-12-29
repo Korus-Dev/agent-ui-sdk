@@ -1,6 +1,6 @@
 <template>
   <div
-    class="app-menu"
+    class="app-menu agent-ui-theme"
     role="menu"
     :aria-label="ariaLabel"
   >
@@ -46,10 +46,10 @@
       <div
         v-else-if="item.type === 'submenu'"
         class="app-menu__submenu"
-        @mouseenter="setSubmenuOpen(item.id, true)"
-        @mouseleave="setSubmenuOpen(item.id, false)"
-        @focusin="setSubmenuOpen(item.id, true)"
-        @focusout="setSubmenuOpen(item.id, false)"
+        @mouseenter="hoveredSubmenuId = item.id"
+        @mouseleave="hoveredSubmenuId = null"
+        @focusin="focusedSubmenuId = item.id"
+        @focusout="leaveSubmenu"
       >
         <button
           class="app-menu__item app-menu__item--submenu agent-ui-interactive"
@@ -57,7 +57,7 @@
           type="button"
           role="menuitem"
           aria-haspopup="menu"
-          :aria-expanded="!item.disabled && item.items.length > 0 && openSubmenus.has(item.id)"
+          :aria-expanded="!item.disabled && item.items.length > 0 && (hoveredSubmenuId === item.id || focusedSubmenuId === item.id)"
           :disabled="item.disabled || item.items.length === 0"
         >
           <CheckIcon
@@ -223,12 +223,12 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, reactive } from 'vue';
+import { defineAsyncComponent, getCurrentInstance, ref } from 'vue';
 import { CheckIcon, ChevronRightIcon } from '../icons/app-icons';
 import type { AppMenuCheckboxItem, AppMenuItem, AppMenuRadioItem } from './app-menu';
 
 // Element Plus is an optional peer: it is loaded only when a switch-style row actually renders.
-const ElSwitch = defineAsyncComponent(() => import('element-plus').then(module => module.ElSwitch));
+const ElSwitch = getCurrentInstance()?.appContext.components.ElSwitch ?? defineAsyncComponent(() => import('element-plus').then(module => module.ElSwitch));
 
 defineOptions({
   name: 'AppMenu',
@@ -243,11 +243,10 @@ const emit = defineEmits<{
   select: [itemId: string];
 }>();
 
-// Submenus open on hover or focus; tracking that keeps `aria-expanded` true only while one is open.
-const openSubmenus = reactive(new Set<string>());
-function setSubmenuOpen(id: string, open: boolean): void {
-  if (open) openSubmenus.add(id);
-  else openSubmenus.delete(id);
+const hoveredSubmenuId = ref<string | null>(null);
+const focusedSubmenuId = ref<string | null>(null);
+function leaveSubmenu(event: FocusEvent): void {
+  if (!(event.relatedTarget instanceof Node) || !(event.currentTarget as HTMLElement).contains(event.relatedTarget)) focusedSubmenuId.value = null;
 }
 
 function selectItem(item: Exclude<AppMenuItem, { type: 'separator' | 'submenu' }>): void {
@@ -365,7 +364,7 @@ function showsCheck(item: Exclude<AppMenuItem, { type: 'separator' | 'submenu' }
   letter-spacing: 0.02em;
 }
 
-.app-menu__item--danger {
+.app-menu__item--danger:not(:disabled) {
   --agent-ui-state-rest-foreground: var(--color-error);
 }
 

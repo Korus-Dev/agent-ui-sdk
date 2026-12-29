@@ -29,7 +29,7 @@ The stylesheet carries control styles, code and math styles, and the packaged Ka
 
 ### Optional peers
 
-Electron is an optional peer for desktop hosts. Element Plus is an optional peer used only by the browser panel; install it when you use that component:
+Electron is an optional peer for desktop hosts. Install the optional Element Plus peer for the browser panel, `AppMenuButton`, `AppMenuChip` or switch-style menu rows. Import `element-plus/dist/index.css` before the SDK stylesheet when using these components.
 
 ```bash
 npm install element-plus

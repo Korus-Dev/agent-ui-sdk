@@ -7,9 +7,10 @@
     trigger="click"
     :width="width"
     :teleported="teleported"
+    :persistent="persistent"
     :show-arrow="false"
     :offset="6"
-    popper-class="app-popover"
+    popper-class="app-popover agent-ui-theme agent-ui-menu-popover"
     @after-leave="returnTriggerFocus"
   >
     <template #reference>
@@ -35,10 +36,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { ElPopover } from 'element-plus';
+import { computed, defineAsyncComponent, getCurrentInstance, ref } from 'vue';
 import AppMenu from './AppMenu.vue';
 import type { AppMenuItem } from './app-menu';
+
+// Reuse a registered popover or load the optional peer on demand.
+const ElPopover = getCurrentInstance()?.appContext.components.ElPopover
+  ?? defineAsyncComponent(() => import('element-plus').then(module => module.ElPopover));
 
 /**
  * The one way to attach a menu to a trigger: it owns the popover, sizing, Esc, closing after a
@@ -56,10 +60,12 @@ withDefaults(defineProps<{
   block?: boolean;
   /** Keep nested menus inside their owning overlay's outside-click boundary. */
   teleported?: boolean;
+  /** Keep menu content mounted while closed. */
+  persistent?: boolean;
   /** Shown instead of the items while they load or when loading failed. */
   message?: string;
   messageTone?: 'default' | 'error';
-}>(), { heading: undefined, placement: 'bottom-end', width: 220, maxHeight: undefined, block: false, teleported: true, message: undefined, messageTone: 'default' });
+}>(), { heading: undefined, placement: 'bottom-end', width: 220, maxHeight: undefined, block: false, teleported: true, persistent: true, message: undefined, messageTone: 'default' });
 
 const emit = defineEmits<{ select: [itemId: string] }>();
 const open = defineModel<boolean>('open', { default: false });
@@ -121,5 +127,14 @@ function returnTriggerFocus(): void {
   color: var(--color-text-muted);
   font-size: var(--font-size-12);
   font-weight: var(--font-weight-medium);
+}
+</style>
+
+<style>
+.agent-ui-menu-popover.el-popover {
+  padding: var(--space-2);
+  border-radius: var(--radius-xl);
+  background-color: var(--color-menu-background);
+  border-color: var(--color-border);
 }
 </style>

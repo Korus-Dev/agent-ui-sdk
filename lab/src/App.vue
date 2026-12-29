@@ -38,6 +38,13 @@
           <p>{{ selected.description }}</p>
         </div>
         <div class="lab__header-actions">
+          <AppMenuChip
+            v-if="selected.id === 'link-menu'"
+            :label="linkSurface"
+            ariaLabel="Link surface"
+            :items="linkSurfaces.map(label => ({ type: 'radio', id: label, label, checked: label === linkSurface }))"
+            @select="linkSurface = $event"
+          />
           <button
             type="button"
             class="lab__reset"
@@ -88,7 +95,9 @@
       </div>
 
       <div class="lab__frame">
+        <MarkdownPanel v-if="selected.id === 'link-menu' && linkSurface === 'Markdown'" class="agent-ui-theme" :content="linkContent" />
         <ConversationPane
+          v-else
           :key="`${selected.id}:${resetRevision}`"
           v-model="draft"
           :capabilities="labCapabilities"
@@ -104,7 +113,7 @@
           :files="files"
           :ingest-attachments="ingestMockAttachments"
           :has-composer-context="selectedMessageContexts.length > 0"
-          :message-text-selection="selected.id === 'message-selection'"
+          :message-text-selection="selectionEnabled"
           :messages="messages"
           :models="labModels"
           :harnesses="labHarnesses"
@@ -144,7 +153,7 @@
           </template>
         </ConversationPane>
         <button
-          v-if="selected.id === 'message-selection' && selectedMessageText"
+          v-if="selectionEnabled && selectedMessageText"
           type="button"
           class="lab__selection-action"
           :style="selectionActionStyle"
@@ -174,7 +183,7 @@ import { computed, defineComponent, h, onBeforeUnmount, ref, shallowRef, watch }
 const labCapabilities = { models: true, skills: true, reasoningEffort: true, serviceTier: true, planMode: true, goals: true, steerPrompt: true, interrupt: true, history: true, deleteTurn: true, editTurn: true, retryTurn: true, approvals: true, workPhases: true, permissions: [{ id: 'ask-for-approval' }, { id: 'approve-for-me' }, { id: 'full-access', dangerous: true }] };
 import { IconBrandOpenai, IconCube, IconSparkles } from '@tabler/icons-vue';
 import { chartHtmlChunks, inlineHtmlChunks } from './inline-html-demo';
-import { ConversationPane, provideToolPresentation, type ChatMessage, type ChatTranscription, type ContextUsage, type ModelOption, type MessageTextSelection, type NativeAttachment, type NativeAttachmentInput, type QueuedPromptData, type SkillSummary, type ReasoningEffort, type TurnGitDiff } from '@korus-dev/agent-ui-sdk';
+import { AppMenuChip, ConversationPane, MarkdownPanel, provideLinkMenu, provideToolPresentation, type ChatMessage, type ChatTranscription, type ContextUsage, type ModelOption, type MessageTextSelection, type NativeAttachment, type NativeAttachmentInput, type QueuedPromptData, type SkillSummary, type ReasoningEffort, type TurnGitDiff } from '@korus-dev/agent-ui-sdk';
 import type { MessagePart } from '@korus-dev/multi-agent-sdk';
 import type { AgentRequest, AgentRequestResponse, AskUserQuestion, PluginSummary, Turn } from '@korus-dev/multi-agent-sdk';
 
@@ -293,6 +302,9 @@ provideToolPresentation(({ kind, metadata }) => (
     : undefined
 ));
 
+const linkContent = '[Rainline · Wet Chicago](https://example.com/weather?q=rain#map)\n\n---\n\n[RIFT](https://example.org/)';
+const linkSurfaces = ['Conversation', 'Markdown'];
+const linkSurface = ref('Conversation');
 const scenarios: [Scenario, ...Scenario[]] = [
   {
     id: 'conversation',
@@ -388,6 +400,14 @@ const scenarios: [Scenario, ...Scenario[]] = [
         parts: [{ type: 'text', phase: 'final_answer', text: `Earlier answer ${index + 1}: the work is progressing. This response gives the transcript enough height to exercise real scrolling.` }],
       },
     ]).flat(),
+  },
+  {
+    id: 'link-menu',
+    name: 'Link menus',
+    summary: 'Web links in conversations and Markdown',
+    title: 'Right-click a web link',
+    description: 'Try the label or icon. Browser actions report their destination below.',
+    messages: [{ id: 'links', role: 'assistant', status: 'complete', parts: [{ type: 'text', text: linkContent }] }],
   },
   {
     id: 'message-selection',
@@ -580,6 +600,12 @@ const selectedModelId = ref(models[0].id);
 const selectedEffort = ref<ReasoningEffort>('medium');
 const selectedServiceTier = ref<string | null>(null);
 const activity = ref('Ready');
+const selectionEnabled = computed(() => selectedId.value === 'message-selection' || selectedId.value === 'link-menu');
+provideLinkMenu({
+  openInApp: href => { activity.value = 'In-app browser · ' + href; },
+  openExternal: href => { activity.value = 'External browser · ' + href; },
+});
+watch(theme, mode => { document.documentElement.dataset.theme = mode; }, { immediate: true });
 const messages = ref<ConversationMessageInput[]>([]);
 const mockBusy = ref(false);
 const mockActiveTurnId = ref<string | null>(null);
@@ -619,6 +645,7 @@ function resetScenario(confirmReset = true): void {
   htmlPlaying.value = false;
   clearResetFeedback();
   draft.value = '';
+  linkSurface.value = 'Conversation';
   selectedModelId.value = models[0].id;
   selectedEffort.value = 'medium';
   selectedServiceTier.value = null;
